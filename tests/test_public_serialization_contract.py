@@ -303,6 +303,7 @@ def test_speak_result_uses_shared_versioned_audio_serializer() -> None:
     assert audio["media_type"] == "audio/wav"
     assert b64decode(audio["data"]).startswith(b"RIFF")
     assert serialize_public(result) == value
+    assert result.channels == 1
 
 
 def test_engine_model_inventory_uses_normalized_versioned_schema() -> None:
@@ -348,3 +349,87 @@ def test_engine_model_inventory_uses_normalized_versioned_schema() -> None:
     }
     assert "specialist" not in row
     json.dumps(payload)
+
+
+def test_application_profile_and_inventory_serializers_are_versioned() -> None:
+    from readio.api import (
+        SpeechInventoryCandidateInfo,
+        SpeechInventoryOccurrenceInfo,
+        SpeechInventoryResult,
+        SpeechReplacementProfileInspection,
+        VoiceProfileInspection,
+        VoiceProfileRoleInfo,
+        serialize_public,
+    )
+
+    speech = SpeechReplacementProfileInspection(
+        path=Path("reader.speech.toml"),
+        schema="ssmdconvert-speech-profile",
+        version=1,
+        derive_possessives=True,
+        replacements={"ART": "art"},
+        effective_replacements={"ART": "art", "ART's": "art's"},
+        fingerprint="fingerprint",
+    )
+    voice = VoiceProfileInspection(
+        path=Path("cast.renderprofile.toml"),
+        profile_id="profile-id",
+        default_role="narrator",
+        roles=(
+            VoiceProfileRoleInfo(
+                role="narrator",
+                engine="kokoro",
+                target="v1.0",
+                language="en-US",
+                voice="af_heart",
+                speaker=None,
+                options={"speed": 0.9},
+                binding_details={"voice_source": {"kind": "voicefolio"}},
+            ),
+        ),
+    )
+    inventory = SpeechInventoryResult(
+        source=Path("source.txt"),
+        chapters=("document-0001",),
+        candidates=(
+            SpeechInventoryCandidateInfo(
+                surface="ART",
+                count=1,
+                reasons=("all-caps",),
+                section_ids=("document-0001",),
+                existing_spoken_forms=("art",),
+                profile_replacement="art",
+                profile_shadowed=True,
+                occurrences=(
+                    SpeechInventoryOccurrenceInfo(
+                        section_id="document-0001",
+                        section_index=1,
+                        paragraph_index=1,
+                        context="The ART appears.",
+                        pos="PROPN",
+                        proper_noun=True,
+                        lemma="ART",
+                    ),
+                ),
+            ),
+        ),
+        profile=speech,
+    )
+
+    speech_payload = serialize_public(speech)
+    voice_payload = serialize_public(voice)
+    inventory_payload = serialize_public(inventory)
+    json.dumps((speech_payload, voice_payload, inventory_payload))
+
+    assert speech_payload["schema"] == "readio.speech-profile.v1"
+    assert speech_payload["result"]["effective_replacements"]["ART's"] == "art's"
+    assert voice_payload["schema"] == "readio.voice-profile.v1"
+    assert (
+        voice_payload["result"]["roles"][0]["binding_details"]["voice_source"]["kind"]
+        == "voicefolio"
+    )
+    assert inventory_payload["schema"] == "readio.speech-inventory.v1"
+    candidate = inventory_payload["result"]["candidates"][0]
+    assert candidate["profile_shadowed"] is True
+    assert candidate["occurrences"][0]["context"] == "The ART appears."
+    assert inventory_payload["result"]["profile"]["fingerprint"] == "fingerprint"

@@ -18,8 +18,11 @@ from readio.api.types import (
     RenderResult,
     SourceCapabilities,
     SpeakResult,
+    SpeechInventoryResult,
+    SpeechReplacementProfileInspection,
     StageExecutionRecord,
     SynthesisCapabilities,
+    VoiceProfileInspection,
     WorkflowPlan,
 )
 
@@ -160,6 +163,88 @@ def speak_result_to_dict(result: SpeakResult) -> dict[str, object]:
                 "frames": audio.frames,
                 "duration_seconds": audio.duration_seconds,
             },
+        },
+    }
+
+
+def _speech_profile_value(
+    profile: SpeechReplacementProfileInspection,
+) -> dict[str, object]:
+    return {
+        "path": to_json_value(profile.path),
+        "schema": profile.schema,
+        "version": profile.version,
+        "derive_possessives": profile.derive_possessives,
+        "replacements": to_json_value(profile.replacements),
+        "effective_replacements": to_json_value(profile.effective_replacements),
+        "fingerprint": profile.fingerprint,
+    }
+
+
+def speech_replacement_profile_to_dict(
+    profile: SpeechReplacementProfileInspection,
+) -> dict[str, object]:
+    """Serialize normalized profile metadata using readio.speech-profile.v1."""
+    return {"schema": "readio.speech-profile.v1", "result": _speech_profile_value(profile)}
+
+
+def voice_profile_to_dict(profile: VoiceProfileInspection) -> dict[str, object]:
+    """Serialize normalized voice bindings using readio.voice-profile.v1."""
+    return {
+        "schema": "readio.voice-profile.v1",
+        "result": {
+            "path": to_json_value(profile.path),
+            "profile_id": profile.profile_id,
+            "default_role": profile.default_role,
+            "roles": [
+                {
+                    "role": role.role,
+                    "engine": role.engine,
+                    "target": role.target,
+                    "language": role.language,
+                    "voice": role.voice,
+                    "speaker": role.speaker,
+                    "options": to_json_value(role.options),
+                    "binding_details": to_json_value(role.binding_details),
+                }
+                for role in profile.roles
+            ],
+        },
+    }
+
+
+def speech_inventory_to_dict(result: SpeechInventoryResult) -> dict[str, object]:
+    """Serialize normalized speech inventory using its versioned Readio schema."""
+    return {
+        "schema": result.schema,
+        "result": {
+            "source": to_json_value(result.source),
+            "chapters": list(result.chapters),
+            "profile": _speech_profile_value(result.profile) if result.profile else None,
+            "candidates": [
+                {
+                    "surface": candidate.surface,
+                    "count": candidate.count,
+                    "reasons": list(candidate.reasons),
+                    "section_ids": list(candidate.section_ids),
+                    "existing_spoken_forms": list(candidate.existing_spoken_forms),
+                    "profile_replacement": candidate.profile_replacement,
+                    "profile_shadowed": candidate.profile_shadowed,
+                    "occurrences": [
+                        {
+                            "section_id": occurrence.section_id,
+                            "section_index": occurrence.section_index,
+                            "paragraph_index": occurrence.paragraph_index,
+                            "context": occurrence.context,
+                            "pos": occurrence.pos,
+                            "proper_noun": occurrence.proper_noun,
+                            "lemma": occurrence.lemma,
+                        }
+                        for occurrence in candidate.occurrences
+                    ],
+                }
+                for candidate in result.candidates
+            ],
         },
     }
 
@@ -307,6 +392,12 @@ def export_capabilities_to_dict(
 
 def serialize_public(value: Any) -> Any:
     """Select the versioned serializer for a public Readio result when available."""
+    if isinstance(value, SpeechReplacementProfileInspection):
+        return speech_replacement_profile_to_dict(value)
+    if isinstance(value, SpeechInventoryResult):
+        return speech_inventory_to_dict(value)
+    if isinstance(value, VoiceProfileInspection):
+        return voice_profile_to_dict(value)
     if isinstance(value, EngineModelInfo):
         return engine_models_to_dict((value,))
     if isinstance(value, WorkflowPlan):
@@ -340,7 +431,10 @@ __all__ = [
     "serialize_public",
     "source_capabilities_to_dict",
     "speak_result_to_dict",
+    "speech_inventory_to_dict",
+    "speech_replacement_profile_to_dict",
     "synthesis_capabilities_to_dict",
     "to_json_value",
+    "voice_profile_to_dict",
     "workflow_plan_to_dict",
 ]

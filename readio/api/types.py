@@ -365,7 +365,7 @@ class AudioBuffer:
 
 @dataclass(frozen=True, slots=True)
 class SpeakResult:
-    """Semantic speech result independent of VoiceRender's renderer data types."""
+    """In-memory speech result with sample rate, channels, duration, profile ID, and UI-safe warnings."""
 
     audio: AudioBuffer
     profile_id: str
@@ -376,6 +376,11 @@ class SpeakResult:
     def sample_rate(self) -> int:
         """Compatibility shortcut for callers that only need basic playback metadata."""
         return self.audio.sample_rate
+
+    @property
+    def channels(self) -> int:
+        """Compatibility shortcut for callers that need the channel count."""
+        return self.audio.channels
 
     @property
     def duration_seconds(self) -> float:
@@ -566,6 +571,120 @@ class SourceCapabilities:
     chapter_selection: bool
     persistent_workspace: bool
     default_output_format: str
+
+
+@dataclass(frozen=True, slots=True)
+class SpeechReplacementProfileInspection:
+    path: Path
+    schema: str
+    version: int
+    derive_possessives: bool
+    replacements: Mapping[str, str]
+    effective_replacements: Mapping[str, str]
+    fingerprint: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "replacements", MappingProxyType(dict(self.replacements)))
+        object.__setattr__(
+            self, "effective_replacements", MappingProxyType(dict(self.effective_replacements))
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SpeechReplacementProfileWriteRequest:
+    path: Path
+    replacements: Mapping[str, str]
+    derive_possessives: bool = True
+    replace: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "replacements", MappingProxyType(dict(self.replacements)))
+
+
+@dataclass(frozen=True, slots=True)
+class SpeechInventoryRequest:
+    source: Path
+    speech_profile: Path | None = None
+    chapters: str = "all"
+    language: str | None = None
+    spacy: str = "off"
+    include_existing: bool = True
+    max_contexts: int = 2
+
+    def __post_init__(self) -> None:
+        if not self.chapters.strip():
+            raise ValueError("chapters must not be empty")
+        if self.spacy not in {"off", "auto", "sm", "md", "lg", "trf"}:
+            raise ValueError("spacy must be one of: off, auto, sm, md, lg, trf")
+        if self.max_contexts < 0:
+            raise ValueError("max_contexts must be non-negative")
+
+
+@dataclass(frozen=True, slots=True)
+class SpeechInventoryOccurrenceInfo:
+    section_id: str
+    section_index: int
+    paragraph_index: int | None
+    context: str
+    pos: str | None
+    proper_noun: bool | None
+    lemma: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class SpeechInventoryCandidateInfo:
+    surface: str
+    count: int
+    reasons: tuple[str, ...]
+    section_ids: tuple[str, ...]
+    existing_spoken_forms: tuple[str, ...]
+    profile_replacement: str | None
+    profile_shadowed: bool
+    occurrences: tuple[SpeechInventoryOccurrenceInfo, ...]
+
+    def __post_init__(self) -> None:
+        for name in ("reasons", "section_ids", "existing_spoken_forms", "occurrences"):
+            object.__setattr__(self, name, tuple(getattr(self, name)))
+
+
+@dataclass(frozen=True, slots=True)
+class SpeechInventoryResult:
+    source: Path
+    chapters: tuple[str, ...]
+    candidates: tuple[SpeechInventoryCandidateInfo, ...]
+    profile: SpeechReplacementProfileInspection | None
+    schema: str = "readio.speech-inventory.v1"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "chapters", tuple(self.chapters))
+        object.__setattr__(self, "candidates", tuple(self.candidates))
+
+
+@dataclass(frozen=True, slots=True)
+class VoiceProfileRoleInfo:
+    role: str
+    engine: str
+    target: str
+    language: str
+    voice: str | None
+    speaker: str | int | None
+    options: Mapping[str, Any]
+    binding_details: Mapping[str, Any] = dataclass_field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "options", MappingProxyType(dict(self.options)))
+        object.__setattr__(self, "binding_details", MappingProxyType(dict(self.binding_details)))
+
+
+@dataclass(frozen=True, slots=True)
+class VoiceProfileInspection:
+    path: Path
+    profile_id: str | None
+    default_role: str
+    roles: tuple[VoiceProfileRoleInfo, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "roles", tuple(self.roles))
 
 
 @dataclass(frozen=True, slots=True)

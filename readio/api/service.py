@@ -38,10 +38,15 @@ from readio.api.types import (
     SourceInspection,
     SpeakRequest,
     SpeakResult,
+    SpeechInventoryRequest,
+    SpeechInventoryResult,
+    SpeechReplacementProfileInspection,
+    SpeechReplacementProfileWriteRequest,
     StatusRequest,
     SynthesisCapabilities,
     TargetInfo,
     VoiceInfo,
+    VoiceProfileInspection,
     VoiceRenderOptions,
     VoiceRenderRequest,
     WorkflowEvent,
@@ -55,6 +60,7 @@ from readio.intent_resolver import ResolvedRenderIntent, resolve_render_intent
 from readio.model_catalog import model_info
 from readio.pipeline import compose, export, plan, render, render_plan
 from readio.playback import play_audio
+from readio.profile_source import DocumentVoiceRequirements
 from readio.progress import cancellation_aware_callback, check_cancellation, normalize_progress
 from readio.render_service import _compose_options, _planner_config
 from readio.speech import speak_request as _speak_request
@@ -273,6 +279,78 @@ class Readio:
     def inspect_source(self, source: str | Path) -> SourceInspection:
         """Return normalized, read-only source metadata and chapter inventory."""
         return inspect_source(source)
+
+    def inspect_document_voice_requirements(self, source: str | Path) -> DocumentVoiceRequirements:
+        """Inspect source-aware logical voice roles in an SSMD document."""
+        from readio.profile_source import inspect_document_voice_requirements
+
+        return inspect_document_voice_requirements(source)
+
+    def create_document_profile(
+        self,
+        source: str | Path,
+        *,
+        engine: str,
+        target: str,
+        language: str,
+        voices: Mapping[str, str] | None = None,
+        speakers: Mapping[str, str | int] | None = None,
+        aliases: Mapping[str, str] | None = None,
+        options: Mapping[str, Mapping[str, Any]] | None = None,
+        default_role: str | None = None,
+        offline: bool = False,
+        refresh: bool = False,
+        output: str | Path,
+        force: bool = False,
+    ) -> object:
+        """Create a validated VoiceRender profile for the source's logical roles."""
+        from readio.profile_source import create_document_profile
+
+        return create_document_profile(
+            source,
+            engine=engine,
+            target=target,
+            language=language,
+            voices=voices,
+            speakers=speakers,
+            aliases=aliases,
+            options=options,
+            default_role=default_role,
+            offline=offline,
+            refresh=refresh,
+            output=output,
+            force=force,
+        )
+
+    def inspect_voice_profile(self, path: str | Path) -> VoiceProfileInspection:
+        """Return normalized role bindings from a validated VoiceRender profile."""
+        from readio.profiles import inspect_voice_profile
+
+        return inspect_voice_profile(path)
+
+    def inspect_speech_replacement_profile(
+        self, path: str | Path
+    ) -> SpeechReplacementProfileInspection:
+        """Inspect a Speech Replacement Profile as a Readio-owned record."""
+        from readio.speech_profiles import inspect_speech_replacement_profile
+
+        return inspect_speech_replacement_profile(path)
+
+    def save_speech_replacement_profile(
+        self, request: SpeechReplacementProfileWriteRequest
+    ) -> SpeechReplacementProfileInspection:
+        """Save a Speech Replacement Profile through SSMDConvert."""
+        from readio.speech_profiles import save_speech_replacement_profile
+
+        return save_speech_replacement_profile(request)
+
+    def inventory_speech_replacements(
+        self, request: SpeechInventoryRequest
+    ) -> SpeechInventoryResult:
+        """Return normalized speech-risk inventory from SSMDConvert."""
+        from readio.speech_profiles import inventory_speech_replacements
+
+        return inventory_speech_replacements(request)
 
     def resolve_workspace(self, path: str | Path) -> WorkspaceRef:
         return _resolve_workspace(path)

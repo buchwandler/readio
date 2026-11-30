@@ -169,6 +169,39 @@ def test_readio_source_aware_profile_api_is_public() -> None:
     assert callable(api.inspect_document_voice_requirements)
 
 
+def test_readio_application_speech_profile_api_is_public() -> None:
+    from readio import api
+
+    for symbol in (
+        "SpeechReplacementProfileInspection",
+        "SpeechReplacementProfileWriteRequest",
+        "SpeechInventoryRequest",
+        "SpeechInventoryResult",
+        "SpeechInventoryCandidateInfo",
+        "SpeechInventoryOccurrenceInfo",
+        "VoiceProfileInspection",
+        "VoiceProfileRoleInfo",
+        "inspect_speech_replacement_profile",
+        "save_speech_replacement_profile",
+        "inventory_speech_replacements",
+        "inspect_voice_profile",
+        "speech_replacement_profile_to_dict",
+        "speech_inventory_to_dict",
+        "voice_profile_to_dict",
+    ):
+        assert hasattr(api, symbol), f"readio.api is missing {symbol}"
+
+    for method in (
+        "inspect_document_voice_requirements",
+        "create_document_profile",
+        "inspect_voice_profile",
+        "inspect_speech_replacement_profile",
+        "save_speech_replacement_profile",
+        "inventory_speech_replacements",
+    ):
+        assert callable(getattr(api.Readio, method))
+
+
 def test_readio_workflow_foundation_types_are_public() -> None:
     from readio import api
 

@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import fields, is_dataclass
+from enum import Enum
 from pathlib import Path
-from typing import Any
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
 
 import voicerender  # type: ignore[import-not-found]
+
+from readio.errors import ReadioError
+
+if TYPE_CHECKING:
+    from readio.api.types import VoiceProfileInspection
 
 from ._outputs import save_specialist_file
 
@@ -88,6 +97,93 @@ def load_profile(profile: str | Path) -> object:
 
 def validate_profile(profile: str | Path) -> object:
     return voicerender.validate_render_profile(profile)
+
+
+def _normalize_binding_value(value: Any) -> Any:
+    if isinstance(value, Enum):
+        return _normalize_binding_value(value.value)
+    if isinstance(value, Path):
+        return value.as_posix()
+    if isinstance(value, Mapping):
+        return MappingProxyType(
+            {str(key): _normalize_binding_value(item) for key, item in value.items()}
+        )
+    if isinstance(value, (tuple, list)):
+        return tuple(_normalize_binding_value(item) for item in value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return MappingProxyType(
+            {
+                item.name: _normalize_binding_value(getattr(value, item.name))
+                for item in fields(value)
+            }
+        )
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
+def inspect_voice_profile(path: str | Path) -> VoiceProfileInspection:
+    """Load, validate, and normalize a VoiceRender RenderProfile."""
+    from readio.api.types import VoiceProfileInspection, VoiceProfileRoleInfo
+
+    supplied = Path(path).expanduser()
+    try:
+        resolved = supplied.resolve(strict=True)
+    except FileNotFoundError:
+        raise ReadioError(f"Voice Profile not found: {supplied}") from None
+    except OSError as error:
+        raise ReadioError(f"Cannot resolve Voice Profile {supplied}: {error}") from None
+    if not resolved.is_file():
+        raise ReadioError(f"Voice Profile is not a file: {resolved}")
+
+    try:
+        profile = validate_profile(resolved)
+        roles = profile.roles
+        if not isinstance(roles, Mapping):
+            raise TypeError("RenderProfile roles are not a mapping")
+        role_infos = []
+        for role, role_profile in roles.items():
+            binding = role_profile.binding
+            if not isinstance(binding, Mapping):
+                raise TypeError(f"RenderProfile role {role!r} has an invalid binding")
+            engine = binding.get("engine")
+            target = binding.get("target_id", binding.get("target"))
+            language = role_profile.language
+            if not isinstance(engine, str) or not engine:
+                raise ValueError(f"RenderProfile role {role!r} has no engine")
+            if not isinstance(target, str) or not target:
+                raise ValueError(f"RenderProfile role {role!r} has no target")
+            if not isinstance(language, str) or not language:
+                raise ValueError(f"RenderProfile role {role!r} has no language")
+            options = binding.get("engine_options", binding.get("options", {}))
+            if not isinstance(options, Mapping):
+                raise TypeError(f"RenderProfile role {role!r} has invalid engine options")
+            role_infos.append(
+                VoiceProfileRoleInfo(
+                    role=role,
+                    engine=engine,
+                    target=target,
+                    language=language,
+                    voice=binding.get("voice"),
+                    speaker=binding.get("speaker"),
+                    options=_normalize_binding_value(options),
+                    binding_details=_normalize_binding_value(binding),
+                )
+            )
+        default_role = profile.default_role
+        if not isinstance(default_role, str) or not default_role:
+            raise ValueError("RenderProfile has no default role")
+        profile_id = getattr(profile, "profile_id", None)
+        if profile_id is not None and not isinstance(profile_id, str):
+            profile_id = str(profile_id)
+        return VoiceProfileInspection(
+            path=resolved,
+            profile_id=profile_id,
+            default_role=default_role,
+            roles=tuple(role_infos),
+        )
+    except Exception as error:  # noqa: BLE001 - normalize VoiceRender failures at the public API boundary
+        raise ReadioError(f"Cannot inspect Voice Profile {resolved}: {error}") from None
 
 
 def refresh_profile(
@@ -199,6 +295,7 @@ def set_default_profile_role(
 
 __all__ = [
     "create_profile",
+    "inspect_voice_profile",
     "list_profile_roles",
     "load_profile",
     "refresh_profile",

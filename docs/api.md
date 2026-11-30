@@ -18,6 +18,47 @@ for chapter in inspection.chapters:
 
 Use `inspect_source()` when a caller needs source metadata or chapter inventory before deciding which workflow to request. Use `Readio.inspect(RenderRequest)` to inspect specialist workflow state; it remains read-only as well.
 
+## Application-facing profiles and speech inventory
+
+`Readio` exposes the document cast and speech-profile workflows through the same public facade. Use `inspect_document_voice_requirements()` to discover SSMD roles, `create_document_profile()` to create and validate a complete VoiceRender profile, and `inspect_voice_profile()` to display normalized role bindings without depending on VoiceRender dataclasses. Role order and supported voice-source details are preserved.
+
+```python
+from pathlib import Path
+from readio.api import (
+    Readio,
+    SpeechInventoryRequest,
+    SpeechReplacementProfileWriteRequest,
+)
+
+service = Readio()
+source = Path("article.ssmd.md")
+requirements = service.inspect_document_voice_requirements(source)
+profile = service.create_document_profile(
+    source,
+    engine="kokoro",
+    target="v1.0",
+    language="en-US",
+    voices={role.name: "af_heart" for role in requirements.roles},
+    output=Path("article.renderprofile.toml"),
+)
+voice_profile = service.inspect_voice_profile(Path("article.renderprofile.toml"))
+saved_speech_profile = service.save_speech_replacement_profile(
+    SpeechReplacementProfileWriteRequest(
+        path=Path("article.speech.toml"),
+        replacements={"Readio": "ree-dee-oh"},
+    )
+)
+inventory = service.inventory_speech_replacements(
+    SpeechInventoryRequest(source=source, speech_profile=Path("article.speech.toml"))
+)
+```
+
+`inspect_speech_replacement_profile()` delegates loading, validation, effective replacement calculation, and fingerprinting to SSMDConvert. `save_speech_replacement_profile()` accepts a `SpeechReplacementProfileWriteRequest`; existing files are preserved unless `replace=True` is explicitly requested. The facade never writes the specialist TOML format itself.
+
+`inventory_speech_replacements()` accepts a `SpeechInventoryRequest` with source, optional speech profile, chapters, language, spaCy policy, existing-form behavior, and context limit. It returns normalized candidate and occurrence records, including profile replacement and shadowing metadata. Inventory is read-only and does not apply replacements to source content.
+
+The stable serializers are `readio.voice-profile.v1`, `readio.speech-profile.v1`, and `readio.speech-inventory.v1`. `serialize_public()` selects these projections for the normalized records. For concrete-source discovery, `Readio.source_capabilities()` reports source kind, chapter selection, workspace support, and default output format; `Readio.export_capabilities()` reports currently available formats.
+
 ## Semantic speech
 
 ```python
@@ -36,6 +77,8 @@ print(
 ```
 
 `Readio.synthesize()` returns a `SpeakResult` containing an `AudioBuffer`. It does not play audio, write files, or persist workflow artifacts. Use `result.audio.write_wav(path)` when a WAV file is explicitly needed. `Readio.speak(request, play=True)` delegates to synthesis and optionally plays the result; the module-level `readio.api.speak(...)` remains available for compatibility.
+
+`SpeakResult` exposes `sample_rate`, `channels`, `duration_seconds`, `profile_id`, and warnings safe to show in an application. Its `audio` remains an in-memory `AudioBuffer`, with `to_wav_bytes()` available for explicit WAV transport and `write_wav()` available only when file output is requested.
 
 Pass a `CancellationToken` to `synthesize()` when the application needs cooperative cancellation. Readio checks the token at stage boundaries. It does not interrupt a VoiceRender engine call already in progress.
 
