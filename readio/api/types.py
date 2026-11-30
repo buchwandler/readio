@@ -607,7 +607,7 @@ class SpeechInventoryRequest:
     speech_profile: Path | None = None
     chapters: str = "all"
     language: str | None = None
-    spacy: str = "off"
+    spacy: Literal["off", "auto", "sm", "md", "lg", "trf"] = "off"
     include_existing: bool = True
     max_contexts: int = 2
 

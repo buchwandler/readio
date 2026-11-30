@@ -1,0 +1,39 @@
+{
+  "candidate_count": 1,
+  "candidates": [
+    {
+      "additions": 1127,
+      "deletions": 8,
+      "patch_file": "b0f32b5.patch",
+      "patch_sha256": "2a49874fdec5d0500eea135b145574ff8b02138f4f26259054b0db64b5d780af",
+      "paths": [
+        ".github/workflows/tests.yml",
+        "docs/api.md",
+        "docs/architecture.md",
+        "pyproject.toml",
+        "readio/api/__init__.py",
+        "readio/api/serialization.py",
+        "readio/api/service.py",
+        "readio/api/types.py",
+        "readio/profiles.py",
+        "readio/speech_profiles.py",
+        "tests/test_packaging_metadata.py",
+        "tests/test_public_package_api_contract.py",
+        "tests/test_public_serialization_contract.py",
+        "tests/test_speech_profiles.py",
+        "tests/test_voice_profile_api.py"
+      ],
+      "sha": "b0f32b5477de191d80471534a8cc15bc06405a7a",
+      "short_sha": "b0f32b5",
+      "source_ref": "git:b0f32b5477de191d80471534a8cc15bc06405a7a"
+    }
+  ],
+  "git_base_ref": "4c8a04d88eaa0a0a9676df8940aa0cac0ab30589",
+  "git_base_sha": "4c8a04d88eaa0a0a9676df8940aa0cac0ab30589",
+  "git_head_ref": "b0f32b5477de191d80471534a8cc15bc06405a7a",
+  "git_head_sha": "b0f32b5477de191d80471534a8cc15bc06405a7a",
+  "include_merges": "nontrivial",
+  "object_type": "git_evidence_manifest",
+  "release_version": "v0.6.10",
+  "schema_version": 1
+}

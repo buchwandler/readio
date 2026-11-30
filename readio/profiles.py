@@ -7,7 +7,7 @@ from dataclasses import fields, is_dataclass
 from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import voicerender  # type: ignore[import-not-found]
 
@@ -137,7 +137,7 @@ def inspect_voice_profile(path: str | Path) -> VoiceProfileInspection:
         raise ReadioError(f"Voice Profile is not a file: {resolved}")
 
     try:
-        profile = validate_profile(resolved)
+        profile = cast(Any, validate_profile(resolved))
         roles = profile.roles
         if not isinstance(roles, Mapping):
             raise TypeError("RenderProfile roles are not a mapping")

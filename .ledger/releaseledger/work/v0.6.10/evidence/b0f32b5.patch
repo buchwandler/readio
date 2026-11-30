@@ -1,0 +1,1480 @@
+ .github/workflows/tests.yml                 |   2 +-
+ docs/api.md                                 |  43 ++++++
+ docs/architecture.md                        |   5 +
+ pyproject.toml                              |   4 +-
+ readio/api/__init__.py                      |  32 +++++
+ readio/api/serialization.py                 |  94 +++++++++++++
+ readio/api/service.py                       |  78 +++++++++++
+ readio/api/types.py                         | 121 ++++++++++++++++-
+ readio/profiles.py                          |  99 +++++++++++++-
+ readio/speech_profiles.py                   | 164 +++++++++++++++++++++++
+ tests/test_packaging_metadata.py            |   6 +-
+ tests/test_public_package_api_contract.py   |  33 +++++
+ tests/test_public_serialization_contract.py |  85 ++++++++++++
+ tests/test_speech_profiles.py               | 198 ++++++++++++++++++++++++++++
+ tests/test_voice_profile_api.py             | 171 ++++++++++++++++++++++++
+ 15 files changed, 1127 insertions(+), 8 deletions(-)
+
+diff --git a/.github/workflows/tests.yml b/.github/workflows/tests.yml
+index bfe7b02..23fbf2e 100644
+--- a/.github/workflows/tests.yml
++++ b/.github/workflows/tests.yml
+@@ -49,7 +49,7 @@ jobs:
+         run: |
+           python -m pip install --upgrade pip
+           python -m pip install \
+-            "ssmdconvert[pdf,docx]==0.2.5" \
++            "ssmdconvert[pdf,docx]==0.2.6" \
+             "utterplan[spacy]==0.6.19" \
+             "renderplan==0.2.1" \
+             "voicerender==0.2.12" \
+diff --git a/docs/api.md b/docs/api.md
+index d9a7a73..9124f61 100644
+--- a/docs/api.md
++++ b/docs/api.md
+@@ -18,6 +18,47 @@ for chapter in inspection.chapters:
+
+ Use `inspect_source()` when a caller needs source metadata or chapter inventory before deciding which workflow to request. Use `Readio.inspect(RenderRequest)` to inspect specialist workflow state; it remains read-only as well.
+
++## Application-facing profiles and speech inventory
++
++`Readio` exposes the document cast and speech-profile workflows through the same public facade. Use `inspect_document_voice_requirements()` to discover SSMD roles, `create_document_profile()` to create and validate a complete VoiceRender profile, and `inspect_voice_profile()` to display normalized role bindings without depending on VoiceRender dataclasses. Role order and supported voice-source details are preserved.
++
++```python
++from pathlib import Path
++from readio.api import (
++    Readio,
++    SpeechInventoryRequest,
++    SpeechReplacementProfileWriteRequest,
++)
++
++service = Readio()
++source = Path("article.ssmd.md")
++requirements = service.inspect_document_voice_requirements(source)
++profile = service.create_document_profile(
++    source,
++    engine="kokoro",
++    target="v1.0",
++    language="en-US",
++    voices={role.name: "af_heart" for role in requirements.roles},
++    output=Path("article.renderprofile.toml"),
++)
++voice_profile = service.inspect_voice_profile(Path("article.renderprofile.toml"))
++saved_speech_profile = service.save_speech_replacement_profile(
++    SpeechReplacementProfileWriteRequest(
++        path=Path("article.speech.toml"),
++        replacements={"Readio": "ree-dee-oh"},
++    )
++)
++inventory = service.inventory_speech_replacements(
++    SpeechInventoryRequest(source=source, speech_profile=Path("article.speech.toml"))
++)
++```
++
++`inspect_speech_replacement_profile()` delegates loading, validation, effective replacement calculation, and fingerprinting to SSMDConvert. `save_speech_replacement_profile()` accepts a `SpeechReplacementProfileWriteRequest`; existing files are preserved unless `replace=True` is explicitly requested. The facade never writes the specialist TOML format itself.
++
++`inventory_speech_replacements()` accepts a `SpeechInventoryRequest` with source, optional speech profile, chapters, language, spaCy policy, existing-form behavior, and context limit. It returns normalized candidate and occurrence records, including profile replacement and shadowing metadata. Inventory is read-only and does not apply replacements to source content.
++
++The stable serializers are `readio.voice-profile.v1`, `readio.speech-profile.v1`, and `readio.speech-inventory.v1`. `serialize_public()` selects these projections for the normalized records. For concrete-source discovery, `Readio.source_capabilities()` reports source kind, chapter selection, workspace support, and default output format; `Readio.export_capabilities()` reports currently available formats.
++
+ ## Semantic speech
+
+ ```python
+@@ -37,6 +78,8 @@ print(
+
+ `Readio.synthesize()` returns a `SpeakResult` containing an `AudioBuffer`. It does not play audio, write files, or persist workflow artifacts. Use `result.audio.write_wav(path)` when a WAV file is explicitly needed. `Readio.speak(request, play=True)` delegates to synthesis and optionally plays the result; the module-level `readio.api.speak(...)` remains available for compatibility.
+
++`SpeakResult` exposes `sample_rate`, `channels`, `duration_seconds`, `profile_id`, and warnings safe to show in an application. Its `audio` remains an in-memory `AudioBuffer`, with `to_wav_bytes()` available for explicit WAV transport and `write_wav()` available only when file output is requested.
++
+ Pass a `CancellationToken` to `synthesize()` when the application needs cooperative cancellation. Readio checks the token at stage boundaries. It does not interrupt a VoiceRender engine call already in progress.
+
+ ## Application catalog and errors
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 6ccbe2a..e30eee6 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -6,6 +6,10 @@ Readio is a workflow gateway over specialist public APIs. A visible, user-owned
+
+ `readio.api` is the public gateway for source and render workflows. `inspect_source()` returns normalized source metadata and chapter inventory without creating a workspace. `render_request_from_intent()` translates persisted user configuration into the canonical `RenderRequest`; it does not orchestrate stages itself. `Readio.inspect(RenderRequest)` and `Readio.render(RenderRequest)` are the shared read-only inspection and execution workflows. The `inspect_intent()` and `render_intent()` convenience methods delegate through that same request mapping and workflow rather than maintaining a second stage runner. Specialist stage request schemas remain owned by their packages.
+
++## Application-facing profile facade
++
++`readio.api.Readio` provides one normalized application boundary for source-aware document cast creation, Voice Profile inspection, Speech Replacement Profile inspection and save, and speech-risk inventory. Readio owns the stable request/result records and orchestration checks. SSMDConvert owns speech-profile parsing, validation, effective replacements, saving, and inventory; VoiceRender owns RenderProfile validation and binding semantics; UtterPlan remains the SSMD parser and role planner. Normalized JSON projections do not create parallel specialist schemas, and literal speech remains an in-memory result unless a caller explicitly writes audio through the existing API.
++
+ ## Intent-driven bundle workflow
+
+ The intent and profile live at user-selected paths, typically outside a persistent bundle. Readio resolves paths, validates configuration, and inspects specialist state before execution; temporary runs use a unique system temp directory and clean it on success or failure. Readio does not add workflow state to a workspace.
+@@ -39,6 +43,7 @@ A book bundle may contain multiple chapter items; a document bundle represents a
+ | Voice roles and RenderProfile                                                                     | VoiceRender / user     | Readio references the profile; does not define a cast schema                                                            |
+ | Source conversion, `.ssmd-bundle`, manifest kind                                                  | SSMDConvert            | Forward conversion requests and resolve validated bundles                                                               |
+ | Semantic plans and RenderPlan projection                                                          | UtterPlan / RenderPlan | Forward bundle requests and preserve the exact returned variant                                                         |
++| Speech Replacement Profiles and inventory                                                         | SSMDConvert            | Readio normalizes the public lifecycle and inventory results without owning the profile format                          |
+ | Profiles, voices, engines, and synthesis                                                          | VoiceRender            | Delegate management and bundle rendering                                                                                |
+ | Engine packages, model registries, model storage, revisions, downloads, verification, and removal | VoiceRender            | Normalize public model status and delegate explicit actions; no Python environment mutation or private cache inspection |
+ | ONNX Runtime build and provider policy                                                            | VoiceRender            | Expose status and provider selection; do not manage distributions                                                       |
+diff --git a/pyproject.toml b/pyproject.toml
+index ec5f5d8..398f63f 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -15,13 +15,13 @@ dependencies = [
+   "voicerender>=0.2.12,<0.3",
+   "audiocompose>=0.3.12,<0.4",
+   "audioexport>=0.1.8,<0.2",
+-  "ssmdconvert>=0.2.5,<0.3",
++  "ssmdconvert>=0.2.6,<0.3",
+   "sounddevice>=0.4.6,<1.0",
+   "tomli>=2.0; python_version < '3.11'",
+ ]
+ [project.optional-dependencies]
+ spacy = ["utterplan[spacy]>=0.6.19,<0.7"]
+-documents = ["ssmdconvert[pdf,docx]>=0.2.5,<0.3"]
++documents = ["ssmdconvert[pdf,docx]>=0.2.6,<0.3"]
+ mcp = ["mcp>=1.28,<2"]
+ kokoro = ["voicerender[kokoro]>=0.2.12,<0.3"]
+ piper = ["voicerender[piper]>=0.2.12,<0.3"]
+diff --git a/readio/api/__init__.py b/readio/api/__init__.py
+index ca31e40..6b6857e 100644
+--- a/readio/api/__init__.py
++++ b/readio/api/__init__.py
+@@ -62,6 +62,7 @@ from readio.profile_source import (
+ )
+ from readio.profiles import (
+     create_profile,
++    inspect_voice_profile,
+     list_profile_roles,
+     load_profile,
+     refresh_profile,
+@@ -78,6 +79,11 @@ from readio.spacy_resources import (
+     list_spacy_models,
+ )
+ from readio.speech import VoiceSelector, parse_voice_selector, speak
++from readio.speech_profiles import (
++    inspect_speech_replacement_profile,
++    inventory_speech_replacements,
++    save_speech_replacement_profile,
++)
+ from readio.voices import (
+     clone_voice,
+     create_voice_source,
+@@ -104,7 +110,10 @@ from .serialization import (
+     serialize_public,
+     source_capabilities_to_dict,
+     speak_result_to_dict,
++    speech_inventory_to_dict,
++    speech_replacement_profile_to_dict,
+     synthesis_capabilities_to_dict,
++    voice_profile_to_dict,
+     workflow_plan_to_dict,
+ )
+ from .service import Readio, inspect_source, render_request_from_intent
+@@ -135,10 +144,18 @@ from .types import (
+     SpeakRequest,
+     SpeakResult,
+     SpecialistCapability,
++    SpeechInventoryCandidateInfo,
++    SpeechInventoryOccurrenceInfo,
++    SpeechInventoryRequest,
++    SpeechInventoryResult,
++    SpeechReplacementProfileInspection,
++    SpeechReplacementProfileWriteRequest,
+     StageExecutionRecord,
+     SynthesisCapabilities,
+     TargetInfo,
+     VoiceInfo,
++    VoiceProfileInspection,
++    VoiceProfileRoleInfo,
+     VoiceRenderOptions,
+     WorkflowAction,
+     WorkflowArtifactRef,
+@@ -202,12 +219,20 @@ __all__ = [
+     "SpeakRequest",
+     "SpeakResult",
+     "SpecialistCapability",
++    "SpeechInventoryCandidateInfo",
++    "SpeechInventoryOccurrenceInfo",
++    "SpeechInventoryRequest",
++    "SpeechInventoryResult",
++    "SpeechReplacementProfileInspection",
++    "SpeechReplacementProfileWriteRequest",
+     "StageExecutionRecord",
+     "SynthesisCapabilities",
+     "TargetInfo",
+     "VoiceCloneRequest",
+     "VoiceInfo",
+     "VoiceIntent",
++    "VoiceProfileInspection",
++    "VoiceProfileRoleInfo",
+     "VoiceRenderOptions",
+     "VoiceSelector",
+     "WorkflowAction",
+@@ -251,8 +276,11 @@ __all__ = [
+     "inspect_engine_model",
+     "inspect_source",
+     "inspect_spacy_model",
++    "inspect_speech_replacement_profile",
+     "inspect_voice",
++    "inspect_voice_profile",
+     "install_engine_model",
++    "inventory_speech_replacements",
+     "list_engine_models",
+     "list_engine_options",
+     "list_engines",
+@@ -271,6 +299,7 @@ __all__ = [
+     "reset_runtime_providers",
+     "runtime_status",
+     "save_render_intent",
++    "save_speech_replacement_profile",
+     "serialize_public",
+     "set_default_profile_role",
+     "set_profile_role",
+@@ -279,11 +308,14 @@ __all__ = [
+     "source_capabilities_to_dict",
+     "speak",
+     "speak_result_to_dict",
++    "speech_inventory_to_dict",
++    "speech_replacement_profile_to_dict",
+     "synthesis_capabilities_to_dict",
+     "validate_intent_shape",
+     "validate_profile",
+     "validate_render_intent",
+     "verify_engine_model",
+     "verify_voice_source",
++    "voice_profile_to_dict",
+     "workflow_plan_to_dict",
+ ]
+diff --git a/readio/api/serialization.py b/readio/api/serialization.py
+index 300a82e..eda3e70 100644
+--- a/readio/api/serialization.py
++++ b/readio/api/serialization.py
+@@ -18,8 +18,11 @@ from readio.api.types import (
+     RenderResult,
+     SourceCapabilities,
+     SpeakResult,
++    SpeechInventoryResult,
++    SpeechReplacementProfileInspection,
+     StageExecutionRecord,
+     SynthesisCapabilities,
++    VoiceProfileInspection,
+     WorkflowPlan,
+ )
+
+@@ -164,6 +167,88 @@ def speak_result_to_dict(result: SpeakResult) -> dict[str, object]:
+     }
+
+
++def _speech_profile_value(
++    profile: SpeechReplacementProfileInspection,
++) -> dict[str, object]:
++    return {
++        "path": to_json_value(profile.path),
++        "schema": profile.schema,
++        "version": profile.version,
++        "derive_possessives": profile.derive_possessives,
++        "replacements": to_json_value(profile.replacements),
++        "effective_replacements": to_json_value(profile.effective_replacements),
++        "fingerprint": profile.fingerprint,
++    }
++
++
++def speech_replacement_profile_to_dict(
++    profile: SpeechReplacementProfileInspection,
++) -> dict[str, object]:
++    """Serialize normalized profile metadata using readio.speech-profile.v1."""
++    return {"schema": "readio.speech-profile.v1", "result": _speech_profile_value(profile)}
++
++
++def voice_profile_to_dict(profile: VoiceProfileInspection) -> dict[str, object]:
++    """Serialize normalized voice bindings using readio.voice-profile.v1."""
++    return {
++        "schema": "readio.voice-profile.v1",
++        "result": {
++            "path": to_json_value(profile.path),
++            "profile_id": profile.profile_id,
++            "default_role": profile.default_role,
++            "roles": [
++                {
++                    "role": role.role,
++                    "engine": role.engine,
++                    "target": role.target,
++                    "language": role.language,
++                    "voice": role.voice,
++                    "speaker": role.speaker,
++                    "options": to_json_value(role.options),
++                    "binding_details": to_json_value(role.binding_details),
++                }
++                for role in profile.roles
++            ],
++        },
++    }
++
++
++def speech_inventory_to_dict(result: SpeechInventoryResult) -> dict[str, object]:
++    """Serialize normalized speech inventory using its versioned Readio schema."""
++    return {
++        "schema": result.schema,
++        "result": {
++            "source": to_json_value(result.source),
++            "chapters": list(result.chapters),
++            "profile": _speech_profile_value(result.profile) if result.profile else None,
++            "candidates": [
++                {
++                    "surface": candidate.surface,
++                    "count": candidate.count,
++                    "reasons": list(candidate.reasons),
++                    "section_ids": list(candidate.section_ids),
++                    "existing_spoken_forms": list(candidate.existing_spoken_forms),
++                    "profile_replacement": candidate.profile_replacement,
++                    "profile_shadowed": candidate.profile_shadowed,
++                    "occurrences": [
++                        {
++                            "section_id": occurrence.section_id,
++                            "section_index": occurrence.section_index,
++                            "paragraph_index": occurrence.paragraph_index,
++                            "context": occurrence.context,
++                            "pos": occurrence.pos,
++                            "proper_noun": occurrence.proper_noun,
++                            "lemma": occurrence.lemma,
++                        }
++                        for occurrence in candidate.occurrences
++                    ],
++                }
++                for candidate in result.candidates
++            ],
++        },
++    }
++
++
+ def error_info_to_dict(info: ErrorInfo) -> dict[str, object]:
+     """Serialize a normalized error using the readio.error-info.v1 schema."""
+     return {
+@@ -307,6 +392,12 @@ def export_capabilities_to_dict(
+
+ def serialize_public(value: Any) -> Any:
+     """Select the versioned serializer for a public Readio result when available."""
++    if isinstance(value, SpeechReplacementProfileInspection):
++        return speech_replacement_profile_to_dict(value)
++    if isinstance(value, SpeechInventoryResult):
++        return speech_inventory_to_dict(value)
++    if isinstance(value, VoiceProfileInspection):
++        return voice_profile_to_dict(value)
+     if isinstance(value, EngineModelInfo):
+         return engine_models_to_dict((value,))
+     if isinstance(value, WorkflowPlan):
+@@ -340,7 +431,10 @@ __all__ = [
+     "serialize_public",
+     "source_capabilities_to_dict",
+     "speak_result_to_dict",
++    "speech_inventory_to_dict",
++    "speech_replacement_profile_to_dict",
+     "synthesis_capabilities_to_dict",
+     "to_json_value",
++    "voice_profile_to_dict",
+     "workflow_plan_to_dict",
+ ]
+diff --git a/readio/api/service.py b/readio/api/service.py
+index 206a650..0ca25ab 100644
+--- a/readio/api/service.py
++++ b/readio/api/service.py
+@@ -38,10 +38,15 @@ from readio.api.types import (
+     SourceInspection,
+     SpeakRequest,
+     SpeakResult,
++    SpeechInventoryRequest,
++    SpeechInventoryResult,
++    SpeechReplacementProfileInspection,
++    SpeechReplacementProfileWriteRequest,
+     StatusRequest,
+     SynthesisCapabilities,
+     TargetInfo,
+     VoiceInfo,
++    VoiceProfileInspection,
+     VoiceRenderOptions,
+     VoiceRenderRequest,
+     WorkflowEvent,
+@@ -55,6 +60,7 @@ from readio.intent_resolver import ResolvedRenderIntent, resolve_render_intent
+ from readio.model_catalog import model_info
+ from readio.pipeline import compose, export, plan, render, render_plan
+ from readio.playback import play_audio
++from readio.profile_source import DocumentVoiceRequirements
+ from readio.progress import cancellation_aware_callback, check_cancellation, normalize_progress
+ from readio.render_service import _compose_options, _planner_config
+ from readio.speech import speak_request as _speak_request
+@@ -274,6 +280,78 @@ class Readio:
+         """Return normalized, read-only source metadata and chapter inventory."""
+         return inspect_source(source)
+
++    def inspect_document_voice_requirements(self, source: str | Path) -> DocumentVoiceRequirements:
++        """Inspect source-aware logical voice roles in an SSMD document."""
++        from readio.profile_source import inspect_document_voice_requirements
++
++        return inspect_document_voice_requirements(source)
++
++    def create_document_profile(
++        self,
++        source: str | Path,
++        *,
++        engine: str,
++        target: str,
++        language: str,
++        voices: Mapping[str, str] | None = None,
++        speakers: Mapping[str, str | int] | None = None,
++        aliases: Mapping[str, str] | None = None,
++        options: Mapping[str, Mapping[str, Any]] | None = None,
++        default_role: str | None = None,
++        offline: bool = False,
++        refresh: bool = False,
++        output: str | Path,
++        force: bool = False,
++    ) -> object:
++        """Create a validated VoiceRender profile for the source's logical roles."""
++        from readio.profile_source import create_document_profile
++
++        return create_document_profile(
++            source,
++            engine=engine,
++            target=target,
++            language=language,
++            voices=voices,
++            speakers=speakers,
++            aliases=aliases,
++            options=options,
++            default_role=default_role,
++            offline=offline,
++            refresh=refresh,
++            output=output,
++            force=force,
++        )
++
++    def inspect_voice_profile(self, path: str | Path) -> VoiceProfileInspection:
++        """Return normalized role bindings from a validated VoiceRender profile."""
++        from readio.profiles import inspect_voice_profile
++
++        return inspect_voice_profile(path)
++
++    def inspect_speech_replacement_profile(
++        self, path: str | Path
++    ) -> SpeechReplacementProfileInspection:
++        """Inspect a Speech Replacement Profile as a Readio-owned record."""
++        from readio.speech_profiles import inspect_speech_replacement_profile
++
++        return inspect_speech_replacement_profile(path)
++
++    def save_speech_replacement_profile(
++        self, request: SpeechReplacementProfileWriteRequest
++    ) -> SpeechReplacementProfileInspection:
++        """Save a Speech Replacement Profile through SSMDConvert."""
++        from readio.speech_profiles import save_speech_replacement_profile
++
++        return save_speech_replacement_profile(request)
++
++    def inventory_speech_replacements(
++        self, request: SpeechInventoryRequest
++    ) -> SpeechInventoryResult:
++        """Return normalized speech-risk inventory from SSMDConvert."""
++        from readio.speech_profiles import inventory_speech_replacements
++
++        return inventory_speech_replacements(request)
++
+     def resolve_workspace(self, path: str | Path) -> WorkspaceRef:
+         return _resolve_workspace(path)
+
+diff --git a/readio/api/types.py b/readio/api/types.py
+index 57f1eef..536aa57 100644
+--- a/readio/api/types.py
++++ b/readio/api/types.py
+@@ -365,7 +365,7 @@ class AudioBuffer:
+
+ @dataclass(frozen=True, slots=True)
+ class SpeakResult:
+-    """Semantic speech result independent of VoiceRender's renderer data types."""
++    """In-memory speech result with sample rate, channels, duration, profile ID, and UI-safe warnings."""
+
+     audio: AudioBuffer
+     profile_id: str
+@@ -377,6 +377,11 @@ class SpeakResult:
+         """Compatibility shortcut for callers that only need basic playback metadata."""
+         return self.audio.sample_rate
+
++    @property
++    def channels(self) -> int:
++        """Compatibility shortcut for callers that need the channel count."""
++        return self.audio.channels
++
+     @property
+     def duration_seconds(self) -> float:
+         return self.audio.duration_seconds
+@@ -568,6 +573,120 @@ class SourceCapabilities:
+     default_output_format: str
+
+
++@dataclass(frozen=True, slots=True)
++class SpeechReplacementProfileInspection:
++    path: Path
++    schema: str
++    version: int
++    derive_possessives: bool
++    replacements: Mapping[str, str]
++    effective_replacements: Mapping[str, str]
++    fingerprint: str
++
++    def __post_init__(self) -> None:
++        object.__setattr__(self, "replacements", MappingProxyType(dict(self.replacements)))
++        object.__setattr__(
++            self, "effective_replacements", MappingProxyType(dict(self.effective_replacements))
++        )
++
++
++@dataclass(frozen=True, slots=True)
++class SpeechReplacementProfileWriteRequest:
++    path: Path
++    replacements: Mapping[str, str]
++    derive_possessives: bool = True
++    replace: bool = False
++
++    def __post_init__(self) -> None:
++        object.__setattr__(self, "replacements", MappingProxyType(dict(self.replacements)))
++
++
++@dataclass(frozen=True, slots=True)
++class SpeechInventoryRequest:
++    source: Path
++    speech_profile: Path | None = None
++    chapters: str = "all"
++    language: str | None = None
++    spacy: str = "off"
++    include_existing: bool = True
++    max_contexts: int = 2
++
++    def __post_init__(self) -> None:
++        if not self.chapters.strip():
++            raise ValueError("chapters must not be empty")
++        if self.spacy not in {"off", "auto", "sm", "md", "lg", "trf"}:
++            raise ValueError("spacy must be one of: off, auto, sm, md, lg, trf")
++        if self.max_contexts < 0:
++            raise ValueError("max_contexts must be non-negative")
++
++
++@dataclass(frozen=True, slots=True)
++class SpeechInventoryOccurrenceInfo:
++    section_id: str
++    section_index: int
++    paragraph_index: int | None
++    context: str
++    pos: str | None
++    proper_noun: bool | None
++    lemma: str | None
++
++
++@dataclass(frozen=True, slots=True)
++class SpeechInventoryCandidateInfo:
++    surface: str
++    count: int
++    reasons: tuple[str, ...]
++    section_ids: tuple[str, ...]
++    existing_spoken_forms: tuple[str, ...]
++    profile_replacement: str | None
++    profile_shadowed: bool
++    occurrences: tuple[SpeechInventoryOccurrenceInfo, ...]
++
++    def __post_init__(self) -> None:
++        for name in ("reasons", "section_ids", "existing_spoken_forms", "occurrences"):
++            object.__setattr__(self, name, tuple(getattr(self, name)))
++
++
++@dataclass(frozen=True, slots=True)
++class SpeechInventoryResult:
++    source: Path
++    chapters: tuple[str, ...]
++    candidates: tuple[SpeechInventoryCandidateInfo, ...]
++    profile: SpeechReplacementProfileInspection | None
++    schema: str = "readio.speech-inventory.v1"
++
++    def __post_init__(self) -> None:
++        object.__setattr__(self, "chapters", tuple(self.chapters))
++        object.__setattr__(self, "candidates", tuple(self.candidates))
++
++
++@dataclass(frozen=True, slots=True)
++class VoiceProfileRoleInfo:
++    role: str
++    engine: str
++    target: str
++    language: str
++    voice: str | None
++    speaker: str | int | None
++    options: Mapping[str, Any]
++    binding_details: Mapping[str, Any] = dataclass_field(default_factory=dict)
++
++    def __post_init__(self) -> None:
++        object.__setattr__(self, "options", MappingProxyType(dict(self.options)))
++        object.__setattr__(self, "binding_details", MappingProxyType(dict(self.binding_details)))
++
++
++@dataclass(frozen=True, slots=True)
++class VoiceProfileInspection:
++    path: Path
++    profile_id: str | None
++    default_role: str
++    roles: tuple[VoiceProfileRoleInfo, ...]
++
++    def __post_init__(self) -> None:
++        object.__setattr__(self, "roles", tuple(self.roles))
++
++
+ @dataclass(frozen=True, slots=True)
+ class SynthesisCapabilities:
+     state: CapabilityState
+diff --git a/readio/profiles.py b/readio/profiles.py
+index b45b368..f08f779 100644
+--- a/readio/profiles.py
++++ b/readio/profiles.py
+@@ -2,11 +2,20 @@
+
+ from __future__ import annotations
+
++from collections.abc import Mapping
++from dataclasses import fields, is_dataclass
++from enum import Enum
+ from pathlib import Path
+-from typing import Any
++from types import MappingProxyType
++from typing import TYPE_CHECKING, Any
+
+ import voicerender  # type: ignore[import-not-found]
+
++from readio.errors import ReadioError
++
++if TYPE_CHECKING:
++    from readio.api.types import VoiceProfileInspection
++
+ from ._outputs import save_specialist_file
+
+
+@@ -90,6 +99,93 @@ def validate_profile(profile: str | Path) -> object:
+     return voicerender.validate_render_profile(profile)
+
+
++def _normalize_binding_value(value: Any) -> Any:
++    if isinstance(value, Enum):
++        return _normalize_binding_value(value.value)
++    if isinstance(value, Path):
++        return value.as_posix()
++    if isinstance(value, Mapping):
++        return MappingProxyType(
++            {str(key): _normalize_binding_value(item) for key, item in value.items()}
++        )
++    if isinstance(value, (tuple, list)):
++        return tuple(_normalize_binding_value(item) for item in value)
++    if is_dataclass(value) and not isinstance(value, type):
++        return MappingProxyType(
++            {
++                item.name: _normalize_binding_value(getattr(value, item.name))
++                for item in fields(value)
++            }
++        )
++    if value is None or isinstance(value, (str, int, float, bool)):
++        return value
++    return str(value)
++
++
++def inspect_voice_profile(path: str | Path) -> VoiceProfileInspection:
++    """Load, validate, and normalize a VoiceRender RenderProfile."""
++    from readio.api.types import VoiceProfileInspection, VoiceProfileRoleInfo
++
++    supplied = Path(path).expanduser()
++    try:
++        resolved = supplied.resolve(strict=True)
++    except FileNotFoundError:
++        raise ReadioError(f"Voice Profile not found: {supplied}") from None
++    except OSError as error:
++        raise ReadioError(f"Cannot resolve Voice Profile {supplied}: {error}") from None
++    if not resolved.is_file():
++        raise ReadioError(f"Voice Profile is not a file: {resolved}")
++
++    try:
++        profile = validate_profile(resolved)
++        roles = profile.roles
++        if not isinstance(roles, Mapping):
++            raise TypeError("RenderProfile roles are not a mapping")
++        role_infos = []
++        for role, role_profile in roles.items():
++            binding = role_profile.binding
++            if not isinstance(binding, Mapping):
++                raise TypeError(f"RenderProfile role {role!r} has an invalid binding")
++            engine = binding.get("engine")
++            target = binding.get("target_id", binding.get("target"))
++            language = role_profile.language
++            if not isinstance(engine, str) or not engine:
++                raise ValueError(f"RenderProfile role {role!r} has no engine")
++            if not isinstance(target, str) or not target:
++                raise ValueError(f"RenderProfile role {role!r} has no target")
++            if not isinstance(language, str) or not language:
++                raise ValueError(f"RenderProfile role {role!r} has no language")
++            options = binding.get("engine_options", binding.get("options", {}))
++            if not isinstance(options, Mapping):
++                raise TypeError(f"RenderProfile role {role!r} has invalid engine options")
++            role_infos.append(
++                VoiceProfileRoleInfo(
++                    role=role,
++                    engine=engine,
++                    target=target,
++                    language=language,
++                    voice=binding.get("voice"),
++                    speaker=binding.get("speaker"),
++                    options=_normalize_binding_value(options),
++                    binding_details=_normalize_binding_value(binding),
++                )
++            )
++        default_role = profile.default_role
++        if not isinstance(default_role, str) or not default_role:
++            raise ValueError("RenderProfile has no default role")
++        profile_id = getattr(profile, "profile_id", None)
++        if profile_id is not None and not isinstance(profile_id, str):
++            profile_id = str(profile_id)
++        return VoiceProfileInspection(
++            path=resolved,
++            profile_id=profile_id,
++            default_role=default_role,
++            roles=tuple(role_infos),
++        )
++    except Exception as error:  # noqa: BLE001 - normalize VoiceRender failures at the public API boundary
++        raise ReadioError(f"Cannot inspect Voice Profile {resolved}: {error}") from None
++
++
+ def refresh_profile(
+     profile: str | Path,
+     *,
+@@ -199,6 +295,7 @@ def set_default_profile_role(
+
+ __all__ = [
+     "create_profile",
++    "inspect_voice_profile",
+     "list_profile_roles",
+     "load_profile",
+     "refresh_profile",
+diff --git a/readio/speech_profiles.py b/readio/speech_profiles.py
+new file mode 100644
+index 0000000..a75a7ab
+--- /dev/null
++++ b/readio/speech_profiles.py
+@@ -0,0 +1,164 @@
++"""Speech Replacement Profile operations delegated to SSMDConvert."""
++
++from __future__ import annotations
++
++from collections.abc import Mapping
++from pathlib import Path
++from typing import TYPE_CHECKING, Any
++
++import ssmdconvert  # type: ignore[import-not-found]
++
++from readio.errors import ReadioError
++
++if TYPE_CHECKING:
++    from readio.api.types import (
++        SpeechInventoryRequest,
++        SpeechInventoryResult,
++        SpeechReplacementProfileInspection,
++        SpeechReplacementProfileWriteRequest,
++    )
++
++_PROFILE_SCHEMA = "ssmdconvert-speech-profile"
++_PROFILE_VERSION = 1
++
++
++def _resolve_profile_path(path: str | Path) -> Path:
++    supplied = Path(path).expanduser()
++    try:
++        resolved = supplied.resolve(strict=True)
++    except FileNotFoundError:
++        raise ReadioError(f"Speech Replacement Profile not found: {supplied}") from None
++    except OSError as error:
++        raise ReadioError(
++            f"Cannot resolve Speech Replacement Profile {supplied}: {error}"
++        ) from None
++    if not resolved.is_file():
++        raise ReadioError(f"Speech Replacement Profile is not a file: {resolved}")
++    return resolved
++
++
++def _inspection(path: Path, profile: Any) -> SpeechReplacementProfileInspection:
++    from readio.api.types import SpeechReplacementProfileInspection
++
++    try:
++        effective = ssmdconvert.effective_replacements(profile)
++        fingerprint = ssmdconvert.speech_profile_fingerprint(profile)
++        return SpeechReplacementProfileInspection(
++            path=path,
++            schema=profile.schema,
++            version=profile.version,
++            derive_possessives=profile.derive_possessives,
++            replacements=profile.replacements,
++            effective_replacements=effective,
++            fingerprint=fingerprint,
++        )
++    except Exception as error:  # noqa: BLE001 - normalize specialist failures at the public API boundary
++        raise ReadioError(f"Cannot inspect Speech Replacement Profile {path}: {error}") from None
++
++
++def inspect_speech_replacement_profile(
++    path: str | Path,
++) -> SpeechReplacementProfileInspection:
++    """Load and normalize a specialist-owned Speech Replacement Profile."""
++    resolved = _resolve_profile_path(path)
++    try:
++        profile = ssmdconvert.load_speech_profile(resolved)
++    except Exception as error:  # noqa: BLE001 - normalize specialist failures at the public API boundary
++        raise ReadioError(f"Cannot load Speech Replacement Profile {resolved}: {error}") from None
++    return _inspection(resolved, profile)
++
++
++def save_speech_replacement_profile(
++    request: SpeechReplacementProfileWriteRequest,
++) -> SpeechReplacementProfileInspection:
++    """Validate and save a profile through SSMDConvert, then return its inspection."""
++    destination = Path(request.path).expanduser()
++    try:
++        profile = ssmdconvert.SpeechReplacementProfile(
++            schema=_PROFILE_SCHEMA,
++            version=_PROFILE_VERSION,
++            replacements=dict(request.replacements),
++            derive_possessives=request.derive_possessives,
++        )
++        saved_path = ssmdconvert.save_speech_profile(profile, destination, force=request.replace)
++    except Exception as error:  # noqa: BLE001 - normalize specialist failures at the public API boundary
++        raise ReadioError(
++            f"Cannot save Speech Replacement Profile {destination}: {error}"
++        ) from None
++    return inspect_speech_replacement_profile(saved_path)
++
++
++def inventory_speech_replacements(
++    request: SpeechInventoryRequest,
++) -> SpeechInventoryResult:
++    """Inventory speech candidates without modifying source content."""
++    from readio.api.types import (
++        SpeechInventoryCandidateInfo,
++        SpeechInventoryOccurrenceInfo,
++        SpeechInventoryResult,
++    )
++
++    source = Path(request.source).expanduser()
++    try:
++        resolved_source = source.resolve(strict=True)
++    except FileNotFoundError:
++        raise ReadioError(f"Speech inventory source not found: {source}") from None
++    except OSError as error:
++        raise ReadioError(f"Cannot resolve speech inventory source {source}: {error}") from None
++
++    inspection = None
++    pronunciations: Mapping[str, str] = {}
++    if request.speech_profile is not None:
++        profile_inspection = inspect_speech_replacement_profile(request.speech_profile)
++        inspection = profile_inspection
++        pronunciations = profile_inspection.effective_replacements
++    try:
++        options = ssmdconvert.SpeechInventoryOptions(
++            chapters=request.chapters,
++            language=request.language,
++            spacy=request.spacy,
++            pronunciations=pronunciations,
++            include_existing=request.include_existing,
++            max_contexts=request.max_contexts,
++        )
++        inventory = ssmdconvert.inventory_speech(resolved_source, options=options)
++    except Exception as error:  # noqa: BLE001 - normalize specialist failures at the public API boundary
++        raise ReadioError(f"Cannot inventory speech in {resolved_source}: {error}") from None
++
++    candidates = tuple(
++        SpeechInventoryCandidateInfo(
++            surface=candidate.surface,
++            count=candidate.count,
++            reasons=candidate.reasons,
++            section_ids=candidate.section_ids,
++            existing_spoken_forms=candidate.existing_spoken_forms,
++            profile_replacement=candidate.profile_replacement,
++            profile_shadowed=candidate.profile_shadowed,
++            occurrences=tuple(
++                SpeechInventoryOccurrenceInfo(
++                    section_id=occurrence.section_id,
++                    section_index=occurrence.section_index,
++                    paragraph_index=occurrence.paragraph_index,
++                    context=occurrence.context,
++                    pos=occurrence.pos,
++                    proper_noun=occurrence.proper_noun,
++                    lemma=occurrence.lemma,
++                )
++                for occurrence in candidate.occurrences
++            ),
++        )
++        for candidate in inventory.candidates
++    )
++    return SpeechInventoryResult(
++        source=resolved_source,
++        chapters=inventory.chapters,
++        candidates=candidates,
++        profile=inspection,
++    )
++
++
++__all__ = [
++    "inspect_speech_replacement_profile",
++    "inventory_speech_replacements",
++    "save_speech_replacement_profile",
++]
+diff --git a/tests/test_packaging_metadata.py b/tests/test_packaging_metadata.py
+index 2c13843..d097dc1 100644
+--- a/tests/test_packaging_metadata.py
++++ b/tests/test_packaging_metadata.py
+@@ -15,7 +15,7 @@ EXPECTED_DEPENDENCIES = {
+     "voicerender>=0.2.12,<0.3",
+     "audiocompose>=0.3.12,<0.4",
+     "audioexport>=0.1.8,<0.2",
+-    "ssmdconvert>=0.2.5,<0.3",
++    "ssmdconvert>=0.2.6,<0.3",
+     "sounddevice>=0.4.6,<1.0",
+     "tomli>=2.0; python_version < '3.11'",
+ }
+@@ -74,7 +74,7 @@ def test_optional_dependencies_do_not_mirror_engine_extras() -> None:
+         "mcp",
+     }
+     assert optional["spacy"] == ["utterplan[spacy]>=0.6.19,<0.7"]
+-    assert optional["documents"] == ["ssmdconvert[pdf,docx]>=0.2.5,<0.3"]
++    assert optional["documents"] == ["ssmdconvert[pdf,docx]>=0.2.6,<0.3"]
+     assert optional["mcp"] == ["mcp>=1.28,<2"]
+     for extra in ("kokoro", "piper", "pocket", "kitten", "supertonic", "inflect"):
+         assert optional[extra] == [f"voicerender[{extra}]>=0.2.12,<0.3"]
+@@ -84,7 +84,7 @@ def test_optional_dependencies_do_not_mirror_engine_extras() -> None:
+ def test_minimum_stack_ci_targets_requested_releases() -> None:
+     workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+     for requirement in (
+-        '"ssmdconvert[pdf,docx]==0.2.5"',
++        '"ssmdconvert[pdf,docx]==0.2.6"',
+         '"utterplan[spacy]==0.6.19"',
+         '"renderplan==0.2.1"',
+         '"voicerender==0.2.12"',
+diff --git a/tests/test_public_package_api_contract.py b/tests/test_public_package_api_contract.py
+index a0100ad..943e995 100644
+--- a/tests/test_public_package_api_contract.py
++++ b/tests/test_public_package_api_contract.py
+@@ -169,6 +169,39 @@ def test_readio_source_aware_profile_api_is_public() -> None:
+     assert callable(api.inspect_document_voice_requirements)
+
+
++def test_readio_application_speech_profile_api_is_public() -> None:
++    from readio import api
++
++    for symbol in (
++        "SpeechReplacementProfileInspection",
++        "SpeechReplacementProfileWriteRequest",
++        "SpeechInventoryRequest",
++        "SpeechInventoryResult",
++        "SpeechInventoryCandidateInfo",
++        "SpeechInventoryOccurrenceInfo",
++        "VoiceProfileInspection",
++        "VoiceProfileRoleInfo",
++        "inspect_speech_replacement_profile",
++        "save_speech_replacement_profile",
++        "inventory_speech_replacements",
++        "inspect_voice_profile",
++        "speech_replacement_profile_to_dict",
++        "speech_inventory_to_dict",
++        "voice_profile_to_dict",
++    ):
++        assert hasattr(api, symbol), f"readio.api is missing {symbol}"
++
++    for method in (
++        "inspect_document_voice_requirements",
++        "create_document_profile",
++        "inspect_voice_profile",
++        "inspect_speech_replacement_profile",
++        "save_speech_replacement_profile",
++        "inventory_speech_replacements",
++    ):
++        assert callable(getattr(api.Readio, method))
++
++
+ def test_readio_workflow_foundation_types_are_public() -> None:
+     from readio import api
+
+diff --git a/tests/test_public_serialization_contract.py b/tests/test_public_serialization_contract.py
+index 1ce85cd..861d42f 100644
+--- a/tests/test_public_serialization_contract.py
++++ b/tests/test_public_serialization_contract.py
+@@ -303,6 +303,7 @@ def test_speak_result_uses_shared_versioned_audio_serializer() -> None:
+     assert audio["media_type"] == "audio/wav"
+     assert b64decode(audio["data"]).startswith(b"RIFF")
+     assert serialize_public(result) == value
++    assert result.channels == 1
+
+
+ def test_engine_model_inventory_uses_normalized_versioned_schema() -> None:
+@@ -348,3 +349,87 @@ def test_engine_model_inventory_uses_normalized_versioned_schema() -> None:
+     }
+     assert "specialist" not in row
+     json.dumps(payload)
++
++
++def test_application_profile_and_inventory_serializers_are_versioned() -> None:
++    from readio.api import (
++        SpeechInventoryCandidateInfo,
++        SpeechInventoryOccurrenceInfo,
++        SpeechInventoryResult,
++        SpeechReplacementProfileInspection,
++        VoiceProfileInspection,
++        VoiceProfileRoleInfo,
++        serialize_public,
++    )
++
++    speech = SpeechReplacementProfileInspection(
++        path=Path("reader.speech.toml"),
++        schema="ssmdconvert-speech-profile",
++        version=1,
++        derive_possessives=True,
++        replacements={"ART": "art"},
++        effective_replacements={"ART": "art", "ART's": "art's"},
++        fingerprint="fingerprint",
++    )
++    voice = VoiceProfileInspection(
++        path=Path("cast.renderprofile.toml"),
++        profile_id="profile-id",
++        default_role="narrator",
++        roles=(
++            VoiceProfileRoleInfo(
++                role="narrator",
++                engine="kokoro",
++                target="v1.0",
++                language="en-US",
++                voice="af_heart",
++                speaker=None,
++                options={"speed": 0.9},
++                binding_details={"voice_source": {"kind": "voicefolio"}},
++            ),
++        ),
++    )
++    inventory = SpeechInventoryResult(
++        source=Path("source.txt"),
++        chapters=("document-0001",),
++        candidates=(
++            SpeechInventoryCandidateInfo(
++                surface="ART",
++                count=1,
++                reasons=("all-caps",),
++                section_ids=("document-0001",),
++                existing_spoken_forms=("art",),
++                profile_replacement="art",
++                profile_shadowed=True,
++                occurrences=(
++                    SpeechInventoryOccurrenceInfo(
++                        section_id="document-0001",
++                        section_index=1,
++                        paragraph_index=1,
++                        context="The ART appears.",
++                        pos="PROPN",
++                        proper_noun=True,
++                        lemma="ART",
++                    ),
++                ),
++            ),
++        ),
++        profile=speech,
++    )
++
++    speech_payload = serialize_public(speech)
++    voice_payload = serialize_public(voice)
++    inventory_payload = serialize_public(inventory)
++    json.dumps((speech_payload, voice_payload, inventory_payload))
++
++    assert speech_payload["schema"] == "readio.speech-profile.v1"
++    assert speech_payload["result"]["effective_replacements"]["ART's"] == "art's"
++    assert voice_payload["schema"] == "readio.voice-profile.v1"
++    assert (
++        voice_payload["result"]["roles"][0]["binding_details"]["voice_source"]["kind"]
++        == "voicefolio"
++    )
++    assert inventory_payload["schema"] == "readio.speech-inventory.v1"
++    candidate = inventory_payload["result"]["candidates"][0]
++    assert candidate["profile_shadowed"] is True
++    assert candidate["occurrences"][0]["context"] == "The ART appears."
++    assert inventory_payload["result"]["profile"]["fingerprint"] == "fingerprint"
+diff --git a/tests/test_speech_profiles.py b/tests/test_speech_profiles.py
+new file mode 100644
+index 0000000..7e060cb
+--- /dev/null
++++ b/tests/test_speech_profiles.py
+@@ -0,0 +1,198 @@
++from __future__ import annotations
++
++from pathlib import Path
++from types import SimpleNamespace
++from typing import Any
++
++import pytest
++
++from readio import speech_profiles
++from readio.api.types import (
++    SpeechInventoryRequest,
++    SpeechReplacementProfileWriteRequest,
++)
++from readio.errors import ReadioError
++from readio.speech_profiles import (
++    inspect_speech_replacement_profile,
++    inventory_speech_replacements,
++    save_speech_replacement_profile,
++)
++
++
++def _write_profile(path: Path) -> Path:
++    path.write_text(
++        'schema = "ssmdconvert-speech-profile"\n'
++        "version = 1\n"
++        "derive_possessives = true\n\n"
++        "[replacements]\n"
++        '"ART" = "art"\n'
++        '"B-E" = "B E"\n',
++        encoding="utf-8",
++    )
++    return path
++
++
++def test_inspect_speech_profile_normalizes_specialist_values(tmp_path: Path) -> None:
++    profile_path = _write_profile(tmp_path / "reader.speech.toml")
++
++    inspection = inspect_speech_replacement_profile(profile_path)
++
++    assert inspection.path == profile_path.resolve()
++    assert inspection.schema == "ssmdconvert-speech-profile"
++    assert inspection.version == 1
++    assert inspection.derive_possessives is True
++    assert dict(inspection.replacements) == {"ART": "art", "B-E": "B E"}
++    assert inspection.effective_replacements["ART's"] == "art's"
++    assert inspection.effective_replacements["ART’s"] == "art’s"
++    assert len(inspection.fingerprint) == 64
++    with pytest.raises(TypeError):
++        inspection.replacements["NEW"] = "new"  # type: ignore[index]
++    with pytest.raises(TypeError):
++        inspection.effective_replacements["NEW"] = "new"  # type: ignore[index]
++
++
++def test_inspect_speech_profile_reports_missing_and_invalid_profiles(tmp_path: Path) -> None:
++    with pytest.raises(ReadioError, match="Profile not found"):
++        inspect_speech_replacement_profile(tmp_path / "missing.toml")
++
++    invalid = _write_profile(tmp_path / "invalid.toml")
++    invalid.write_text('schema = "not-a-profile"\nversion = 1\n', encoding="utf-8")
++    with pytest.raises(ReadioError, match="Cannot load Speech Replacement Profile"):
++        inspect_speech_replacement_profile(invalid)
++
++
++def test_save_speech_profile_requires_replace_and_round_trips(tmp_path: Path) -> None:
++    output = tmp_path / "saved.speech.toml"
++    request = SpeechReplacementProfileWriteRequest(
++        path=output,
++        replacements={"Readio": "ree-dee-oh"},
++        derive_possessives=False,
++    )
++    with pytest.raises(TypeError):
++        request.replacements["Other"] = "other"  # type: ignore[index]
++
++    saved = save_speech_replacement_profile(request)
++    assert saved.path == output.resolve()
++    assert dict(saved.replacements) == {"Readio": "ree-dee-oh"}
++    assert saved.effective_replacements == {"Readio": "ree-dee-oh"}
++    assert saved.derive_possessives is False
++
++    with pytest.raises(ReadioError, match="Cannot save Speech Replacement Profile"):
++        save_speech_replacement_profile(request)
++
++    replaced = save_speech_replacement_profile(
++        SpeechReplacementProfileWriteRequest(
++            path=output,
++            replacements={"Readio": "read-ee-oh"},
++            replace=True,
++        )
++    )
++    assert dict(replaced.replacements) == {"Readio": "read-ee-oh"}
++
++
++def test_inventory_request_validates_supported_options() -> None:
++    with pytest.raises(ValueError, match="chapters must not be empty"):
++        SpeechInventoryRequest(source=Path("source.txt"), chapters=" ")
++    with pytest.raises(ValueError, match="spacy must be one of"):
++        SpeechInventoryRequest(source=Path("source.txt"), spacy="invalid")
++    with pytest.raises(ValueError, match="max_contexts must be non-negative"):
++        SpeechInventoryRequest(source=Path("source.txt"), max_contexts=-1)
++
++
++def test_inventory_normalizes_candidate_and_preserves_profile_mapping(
++    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
++) -> None:
++    source = tmp_path / "source.txt"
++    original = "The ART appears here."
++    source.write_text(original, encoding="utf-8")
++    profile_path = _write_profile(tmp_path / "reader.speech.toml")
++    profile = SimpleNamespace(
++        schema="ssmdconvert-speech-profile",
++        version=1,
++        derive_possessives=True,
++        replacements={"ART": "art"},
++    )
++    occurrence = SimpleNamespace(
++        section_id="document-0001",
++        section_index=1,
++        paragraph_index=1,
++        context="The ART appears here.",
++        pos="PROPN",
++        proper_noun=True,
++        lemma="ART",
++    )
++    candidate = SimpleNamespace(
++        surface="ART",
++        count=1,
++        reasons=("all-caps",),
++        section_ids=("document-0001",),
++        existing_spoken_forms=("art",),
++        profile_replacement="art",
++        profile_shadowed=True,
++        occurrences=(occurrence,),
++    )
++    calls: dict[str, Any] = {}
++    effective = {"ART": "art", "ART's": "art's"}
++
++    monkeypatch.setattr(speech_profiles.ssmdconvert, "load_speech_profile", lambda _path: profile)
++    monkeypatch.setattr(
++        speech_profiles.ssmdconvert,
++        "effective_replacements",
++        lambda _profile: effective,
++    )
++    monkeypatch.setattr(
++        speech_profiles.ssmdconvert,
++        "speech_profile_fingerprint",
++        lambda _profile: "fingerprint",
++    )
++
++    def inventory(_source: Path, *, options: object) -> object:
++        calls["options"] = options
++        return SimpleNamespace(
++            source=str(source),
++            chapters=("document-0001",),
++            candidates=(candidate,),
++        )
++
++    monkeypatch.setattr(speech_profiles.ssmdconvert, "inventory_speech", inventory)
++
++    result = inventory_speech_replacements(
++        SpeechInventoryRequest(
++            source=source,
++            speech_profile=profile_path,
++            chapters="1",
++            language="en-US",
++            spacy="off",
++            include_existing=True,
++            max_contexts=3,
++        )
++    )
++
++    options = calls["options"]
++    assert options.chapters == "1"
++    assert options.language == "en-US"
++    assert options.spacy == "off"
++    assert dict(options.pronunciations) == effective
++    assert options.include_existing is True
++    assert options.max_contexts == 3
++    assert result.schema == "readio.speech-inventory.v1"
++    assert result.source == source.resolve()
++    assert result.chapters == ("document-0001",)
++    assert result.profile is not None
++    assert result.profile.path == profile_path.resolve()
++    assert len(result.candidates) == 1
++    normalized = result.candidates[0]
++    assert normalized.profile_replacement == "art"
++    assert normalized.profile_shadowed is True
++    assert normalized.existing_spoken_forms == ("art",)
++    assert normalized.reasons == ("all-caps",)
++    assert normalized.occurrences[0].context == occurrence.context
++    assert normalized.occurrences[0].pos == "PROPN"
++    assert normalized.occurrences[0].proper_noun is True
++    assert normalized.occurrences[0].lemma == "ART"
++    assert source.read_text(encoding="utf-8") == original
++
++
++def test_inventory_reports_missing_source(tmp_path: Path) -> None:
++    with pytest.raises(ReadioError, match="inventory source not found"):
++        inventory_speech_replacements(SpeechInventoryRequest(source=tmp_path / "missing.txt"))
+diff --git a/tests/test_voice_profile_api.py b/tests/test_voice_profile_api.py
+new file mode 100644
+index 0000000..ceac19d
+--- /dev/null
++++ b/tests/test_voice_profile_api.py
+@@ -0,0 +1,171 @@
++from __future__ import annotations
++
++from pathlib import Path
++from types import SimpleNamespace
++
++import pytest
++
++from readio import profile_source, profiles, speech_profiles
++from readio.api.service import Readio
++from readio.api.types import (
++    SpeechInventoryRequest,
++    SpeechInventoryResult,
++    SpeechReplacementProfileInspection,
++    SpeechReplacementProfileWriteRequest,
++    VoiceProfileInspection,
++)
++from readio.errors import ReadioError
++
++
++def test_inspect_voice_profile_normalizes_bindings_and_keeps_role_order(
++    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
++) -> None:
++    profile_path = tmp_path / "cast.renderprofile.toml"
++    profile_path.write_text("native profile", encoding="utf-8")
++    narrator_binding = {
++        "engine": "kokoro",
++        "target_id": "v1.0",
++        "voice": "af_heart",
++        "speaker": None,
++        "engine_options": {"speed": 0.9, "nested": {"sample": 1}},
++        "voice_source": {"kind": "voicefolio", "value": "catalog:reader"},
++    }
++    guest_binding = {
++        "engine": "piper",
++        "target": "en_US-lessac-medium",
++        "voice": None,
++        "speaker": "guest-speaker",
++        "options": {"length_scale": 1.1},
++        "reference_audio": Path("guest.wav"),
++    }
++    profile = SimpleNamespace(
++        profile_id="profile-123",
++        default_role="narrator",
++        roles={
++            "narrator": SimpleNamespace(language="en-US", binding=narrator_binding),
++            "guest": SimpleNamespace(language="en-US", binding=guest_binding),
++        },
++    )
++    monkeypatch.setattr(profiles, "validate_profile", lambda path: profile)
++
++    inspection = profiles.inspect_voice_profile(profile_path)
++
++    assert inspection.path == profile_path.resolve()
++    assert inspection.profile_id == "profile-123"
++    assert inspection.default_role == "narrator"
++    assert [role.role for role in inspection.roles] == ["narrator", "guest"]
++    narrator = inspection.roles[0]
++    assert narrator.engine == "kokoro"
++    assert narrator.target == "v1.0"
++    assert narrator.language == "en-US"
++    assert narrator.voice == "af_heart"
++    assert narrator.speaker is None
++    assert narrator.options["speed"] == 0.9
++    assert narrator.binding_details["voice_source"]["value"] == "catalog:reader"
++    assert narrator.binding_details["engine_options"]["nested"]["sample"] == 1
++    guest = inspection.roles[1]
++    assert guest.target == "en_US-lessac-medium"
++    assert guest.speaker == "guest-speaker"
++    assert guest.binding_details["reference_audio"] == "guest.wav"
++    with pytest.raises(TypeError):
++        narrator.options["speed"] = 1.2  # type: ignore[index]
++    with pytest.raises(TypeError):
++        narrator.binding_details["voice_source"]["value"] = "changed"  # type: ignore[index]
++
++
++def test_inspect_voice_profile_normalizes_missing_and_invalid_profiles(
++    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
++) -> None:
++    with pytest.raises(ReadioError, match="Voice Profile not found"):
++        profiles.inspect_voice_profile(tmp_path / "missing.toml")
++
++    profile_path = tmp_path / "invalid.renderprofile.toml"
++    profile_path.write_text("native profile", encoding="utf-8")
++    invalid = SimpleNamespace(
++        profile_id=None,
++        default_role="narrator",
++        roles={"narrator": SimpleNamespace(language="en-US", binding={"voice": "af_heart"})},
++    )
++    monkeypatch.setattr(profiles, "validate_profile", lambda _path: invalid)
++    with pytest.raises(ReadioError, match="has no engine"):
++        profiles.inspect_voice_profile(profile_path)
++
++
++def test_readio_instance_methods_delegate_to_public_facades(
++    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
++) -> None:
++    service = Readio()
++    source = tmp_path / "source.ssmd.md"
++    request = SpeechInventoryRequest(source=source)
++    inspection = SpeechReplacementProfileInspection(
++        path=tmp_path / "speech.toml",
++        schema="ssmdconvert-speech-profile",
++        version=1,
++        derive_possessives=True,
++        replacements={},
++        effective_replacements={},
++        fingerprint="fingerprint",
++    )
++    inventory = SpeechInventoryResult(source=source, chapters=(), candidates=(), profile=None)
++    voice_profile = VoiceProfileInspection(source, "id", "narrator", ())
++    requirements = object()
++    created = object()
++    calls: list[str] = []
++
++    monkeypatch.setattr(
++        profile_source,
++        "inspect_document_voice_requirements",
++        lambda _source: calls.append("requirements") or requirements,
++    )
++    monkeypatch.setattr(
++        profile_source,
++        "create_document_profile",
++        lambda _source, **_options: calls.append("create") or created,
++    )
++    monkeypatch.setattr(
++        profiles, "inspect_voice_profile", lambda _path: calls.append("voice") or voice_profile
++    )
++    monkeypatch.setattr(
++        speech_profiles,
++        "inspect_speech_replacement_profile",
++        lambda _path: calls.append("speech-inspect") or inspection,
++    )
++    monkeypatch.setattr(
++        speech_profiles,
++        "save_speech_replacement_profile",
++        lambda _request: calls.append("speech-save") or inspection,
++    )
++    monkeypatch.setattr(
++        speech_profiles,
++        "inventory_speech_replacements",
++        lambda _request: calls.append("inventory") or inventory,
++    )
++
++    assert service.inspect_document_voice_requirements(source) is requirements
++    assert (
++        service.create_document_profile(
++            source,
++            engine="kokoro",
++            target="v1.0",
++            language="en-US",
++            output=tmp_path / "cast.toml",
++        )
++        is created
++    )
++    assert service.inspect_voice_profile(tmp_path / "cast.toml") is voice_profile
++    assert service.inspect_speech_replacement_profile(tmp_path / "speech.toml") is inspection
++    assert (
++        service.save_speech_replacement_profile(
++            SpeechReplacementProfileWriteRequest(tmp_path / "speech.toml", {})
++        )
++        is inspection
++    )
++    assert service.inventory_speech_replacements(request) is inventory
++    assert calls == [
++        "requirements",
++        "create",
++        "voice",
++        "speech-inspect",
++        "speech-save",
++        "inventory",
++    ]

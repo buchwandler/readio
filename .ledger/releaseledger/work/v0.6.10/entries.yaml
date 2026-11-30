@@ -1,0 +1,38 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: v0.6.10
+git_base_ref: 4c8a04d88eaa0a0a9676df8940aa0cac0ab30589
+git_base_sha: 4c8a04d88eaa0a0a9676df8940aa0cac0ab30589
+git_head_ref: b0f32b5477de191d80471534a8cc15bc06405a7a
+git_head_sha: b0f32b5477de191d80471534a8cc15bc06405a7a
+include_merges: nontrivial
+entries:
+  - kind: added
+    summary: "Added source-aware voice profiles, speech-profile management, speech inventory, and channel metadata on speech results"
+    status: accepted
+    source_refs:
+      - git:b0f32b5477de191d80471534a8cc15bc06405a7a
+    paths:
+      - .github/workflows/tests.yml
+      - docs/api.md
+      - docs/architecture.md
+      - pyproject.toml
+      - readio/api/__init__.py
+      - readio/api/serialization.py
+      - readio/api/service.py
+      - readio/api/types.py
+      - readio/profiles.py
+      - readio/speech_profiles.py
+      - tests/test_packaging_metadata.py
+      - tests/test_public_package_api_contract.py
+      - tests/test_public_serialization_contract.py
+      - tests/test_speech_profiles.py
+      - tests/test_voice_profile_api.py
+    sources:
+      - git:b0f32b5477de191d80471534a8cc15bc06405a7a
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"

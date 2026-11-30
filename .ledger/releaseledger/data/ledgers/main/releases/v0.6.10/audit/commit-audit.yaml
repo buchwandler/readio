@@ -1,0 +1,63 @@
+schema_version: 1
+object_type: commit_audit_sheet
+versioning:
+  schema_version: 1
+  revision: 3
+release_version: v0.6.10
+git_base_ref: v0.6.9
+git_base_sha: 4c8a04d88eaa0a0a9676df8940aa0cac0ab30589
+git_head_ref: HEAD
+git_head_sha: b0f32b5477de191d80471534a8cc15bc06405a7a
+git_range: 4c8a04d88eaa0a0a9676df8940aa0cac0ab30589..b0f32b5477de191d80471534a8cc15bc06405a7a
+commit_count: 1
+rows:
+  - sha: b0f32b5477de191d80471534a8cc15bc06405a7a
+    source_ref: git:b0f32b5477de191d80471534a8cc15bc06405a7a
+    short_sha: b0f32b5
+    changed_paths:
+      - .github/workflows/tests.yml
+      - docs/api.md
+      - docs/architecture.md
+      - pyproject.toml
+      - readio/api/__init__.py
+      - readio/api/serialization.py
+      - readio/api/service.py
+      - readio/api/types.py
+      - readio/profiles.py
+      - readio/speech_profiles.py
+      - tests/test_packaging_metadata.py
+      - tests/test_public_package_api_contract.py
+      - tests/test_public_serialization_contract.py
+      - tests/test_speech_profiles.py
+      - tests/test_voice_profile_api.py
+    stats:
+      files_changed: 15
+      insertions: 1127
+      deletions: 8
+    inspected: true
+    inspected_paths:
+      - .github/workflows/tests.yml
+      - docs/api.md
+      - docs/architecture.md
+      - pyproject.toml
+      - readio/api/__init__.py
+      - readio/api/serialization.py
+      - readio/api/service.py
+      - readio/api/types.py
+      - readio/profiles.py
+      - readio/speech_profiles.py
+      - tests/test_packaging_metadata.py
+      - tests/test_public_package_api_contract.py
+      - tests/test_public_serialization_contract.py
+      - tests/test_speech_profiles.py
+      - tests/test_voice_profile_api.py
+    observed_behavior:
+      Added public APIs for source-aware voice-profile creation and
+      inspection, speech-replacement profile management, and read-only speech inventory,
+      with normalized serializers and channel metadata on speech results.
+    public_impact: public
+    decision: accepted
+    stale: false
+    evidence_subject: "feat: application facing profiles and speech inventory"
+    target_entry_id: entry-0001
+    notes: ""
