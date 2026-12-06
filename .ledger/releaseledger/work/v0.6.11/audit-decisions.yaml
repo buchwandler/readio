@@ -1,0 +1,14 @@
+rows:
+  - sha: 557217a6f205b18c9fd0bc789168a39530cd905b
+    inspected: true
+    inspected_paths:
+      - readio/integrations/utterplan.py
+      - readio/speech.py
+      - tests/test_speech.py
+    observed_behavior: Speech planning resolves the selected profile language and linguistic requirements before compilation, selects an installed spaCy model, and reports a recoverable installation error when required annotations are unavailable.
+    public_impact: public
+    decision: accepted
+    target_entry_key: null
+    target_entry_id: null
+    notes: ""
+    stale: false

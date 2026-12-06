@@ -1,0 +1,27 @@
+{
+  "candidate_count": 1,
+  "candidates": [
+    {
+      "additions": 452,
+      "deletions": 23,
+      "patch_file": "557217a.patch",
+      "patch_sha256": "79fb585b05b4ef75487e6b7d6e791d8b88f7fab3d4420fd1c0e80d12197af23b",
+      "paths": [
+        "readio/integrations/utterplan.py",
+        "readio/speech.py",
+        "tests/test_speech.py"
+      ],
+      "sha": "557217a6f205b18c9fd0bc789168a39530cd905b",
+      "short_sha": "557217a",
+      "source_ref": "git:557217a6f205b18c9fd0bc789168a39530cd905b"
+    }
+  ],
+  "git_base_ref": "f878f52904f9a4a728dbf96b48f586ec24ca9bae",
+  "git_base_sha": "f878f52904f9a4a728dbf96b48f586ec24ca9bae",
+  "git_head_ref": "557217a6f205b18c9fd0bc789168a39530cd905b",
+  "git_head_sha": "557217a6f205b18c9fd0bc789168a39530cd905b",
+  "include_merges": "nontrivial",
+  "object_type": "git_evidence_manifest",
+  "release_version": "v0.6.11",
+  "schema_version": 1
+}

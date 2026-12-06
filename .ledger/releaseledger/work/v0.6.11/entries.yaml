@@ -1,0 +1,26 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: v0.6.11
+git_base_ref: f878f52904f9a4a728dbf96b48f586ec24ca9bae
+git_base_sha: f878f52904f9a4a728dbf96b48f586ec24ca9bae
+git_head_ref: 557217a6f205b18c9fd0bc789168a39530cd905b
+git_head_sha: 557217a6f205b18c9fd0bc789168a39530cd905b
+include_merges: nontrivial
+entries:
+  - kind: fixed
+    summary: Fixed speech planning to use the profile language and report missing required spaCy models
+    status: accepted
+    source_refs:
+      - git:557217a6f205b18c9fd0bc789168a39530cd905b
+    paths:
+      - readio/integrations/utterplan.py
+      - readio/speech.py
+      - tests/test_speech.py
+    sources:
+      - git:557217a6f205b18c9fd0bc789168a39530cd905b
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"
