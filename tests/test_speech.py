@@ -18,6 +18,7 @@ from readio.errors import (
     OutputCollisionError,
     WorkflowCancelledError,
     WorkflowReplanError,
+    WorkflowResolutionError,
     WorkflowStageError,
 )
 
@@ -30,6 +31,203 @@ def test_parse_voice_selector() -> None:
     assert selector.engine == "kokoro"
     assert selector.target_id == "kokoro-v1"
     assert selector.voice == "af_heart"
+
+
+@pytest.mark.parametrize(
+    ("token_fields", "requires_spacy"),
+    [
+        ((), False),
+        (("span",), False),
+        (("lemma",), False),
+        (("pos",), True),
+        (("tag",), True),
+        (("morph",), True),
+    ],
+)
+def test_speech_planning_requirements_classify_token_fields(
+    token_fields: tuple[str, ...], requires_spacy: bool
+) -> None:
+    role = SimpleNamespace(
+        language="fr-FR",
+        requirements=SimpleNamespace(token_fields=token_fields),
+    )
+    profile = SimpleNamespace(default_role="narrator", roles={"narrator": role})
+
+    planning = speech._speech_planning_requirements(profile)
+
+    assert planning.language == "fr-FR"
+    assert planning.token_fields == tuple(sorted(set(token_fields)))
+    assert planning.requires_spacy is requires_spacy
+    assert planning.spacy_model is None
+
+
+def test_speech_planning_requirements_selects_first_installed_model_by_tier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from readio import spacy_resources
+
+    models = (
+        SimpleNamespace(tier="lg", model="en_core_web_lg", installed=True),
+        SimpleNamespace(tier="sm", model="en_core_web_sm", installed=False),
+        SimpleNamespace(tier="md", model="en_core_web_md", installed=True),
+        SimpleNamespace(tier="trf", model="en_core_web_trf", installed=True),
+    )
+    monkeypatch.setattr(spacy_resources, "list_spacy_models", lambda _language: models)
+    role = SimpleNamespace(
+        language="en-US",
+        requirements=SimpleNamespace(token_fields=("span", "pos", "tag")),
+    )
+    profile = SimpleNamespace(default_role="narrator", roles={"narrator": role})
+
+    planning = speech._speech_planning_requirements(profile)
+
+    assert planning.requires_spacy
+    assert planning.spacy_model == "en_core_web_md"
+    assert planning.spacy_tier == "md"
+    assert planning.recommended_spacy_tier == "md"
+    assert planning.recommended_spacy_model == "en_core_web_md"
+
+
+def test_speech_planning_requirements_recommends_smallest_model_when_none_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from readio import spacy_resources
+
+    models = (
+        SimpleNamespace(tier="trf", model="en_core_web_trf", installed=False),
+        SimpleNamespace(tier="md", model="en_core_web_md", installed=False),
+        SimpleNamespace(tier="sm", model="en_core_web_sm", installed=False),
+        SimpleNamespace(tier="lg", model="en_core_web_lg", installed=False),
+    )
+    monkeypatch.setattr(spacy_resources, "list_spacy_models", lambda _language: models)
+    role = SimpleNamespace(
+        language="en-US",
+        requirements=SimpleNamespace(token_fields=("pos",)),
+    )
+    profile = SimpleNamespace(default_role="narrator", roles={"narrator": role})
+
+    planning = speech._speech_planning_requirements(profile)
+
+    assert planning.spacy_model is None
+    assert planning.spacy_tier is None
+    assert planning.recommended_spacy_tier == "sm"
+    assert planning.recommended_spacy_model == "en_core_web_sm"
+
+
+@pytest.mark.parametrize("offline", [False, True])
+def test_required_linguistics_without_installed_model_fails_before_compile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, offline: bool
+) -> None:
+    from readio import spacy_resources
+
+    setup = _install_pipeline(monkeypatch, tmp_path)
+    models = tuple(
+        SimpleNamespace(tier=tier, model=model, installed=False)
+        for tier, model in (
+            ("sm", "fr_core_news_sm"),
+            ("md", "fr_core_news_md"),
+            ("lg", "fr_core_news_lg"),
+            ("trf", "fr_dep_news_trf"),
+        )
+    )
+    monkeypatch.setattr(spacy_resources, "list_spacy_models", lambda _language: models)
+    monkeypatch.setattr(
+        spacy_resources,
+        "ensure_spacy_model",
+        lambda *_args, **_kwargs: pytest.fail("missing-model speech must not download spaCy"),
+    )
+    profile = SimpleNamespace(
+        profile_id="profile-linguistics",
+        default_role="narrator",
+        roles={
+            "narrator": SimpleNamespace(
+                language="fr-FR",
+                requirements=SimpleNamespace(token_fields=("span", "pos", "tag")),
+            )
+        },
+    )
+    monkeypatch.setattr(speech, "_profile_for_request", lambda _request: profile)
+
+    with pytest.raises(WorkflowResolutionError) as caught:
+        speech.speak_request(SpeakRequest(text="Bonjour", offline=offline))
+
+    error = caught.value
+    assert error.code == "speech_linguistics_required"
+    assert error.recoverable is True
+    assert error.suggested_action == "install_spacy_model"
+    assert error.details == {
+        "language": "fr-FR",
+        "required_token_fields": ["pos", "span", "tag"],
+        "spacy_required": True,
+        "recommended_spacy_tier": "sm",
+        "recommended_spacy_model": "fr_core_news_sm",
+    }
+    assert "fr-FR" in str(error)
+    assert not any(call[0] in {"compile", "build"} for call in setup["calls"])
+
+
+def test_unusable_installed_model_returns_actionable_error_with_original_cause(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from readio import spacy_resources
+    from readio.integrations import utterplan as utterplan_adapter
+
+    setup = _install_pipeline(monkeypatch, tmp_path)
+    models = tuple(
+        SimpleNamespace(
+            tier=tier,
+            model=model,
+            installed=tier == "sm",
+        )
+        for tier, model in (
+            ("sm", "en_core_web_sm"),
+            ("md", "en_core_web_md"),
+            ("lg", "en_core_web_lg"),
+            ("trf", "en_core_web_trf"),
+        )
+    )
+    monkeypatch.setattr(spacy_resources, "list_spacy_models", lambda _language: models)
+    profile = SimpleNamespace(
+        profile_id="profile-linguistics",
+        default_role="narrator",
+        roles={
+            "narrator": SimpleNamespace(
+                language="en-US",
+                requirements=SimpleNamespace(token_fields=("pos", "tag")),
+            )
+        },
+    )
+    monkeypatch.setattr(speech, "_profile_for_request", lambda _request: profile)
+    original_errors: list[RuntimeError] = []
+
+    def compile_broken_model(_text: str, **_options: Any) -> Any:
+        try:
+            raise OSError("model data is unavailable")
+        except OSError as cause:
+            error = RuntimeError("Requested spaCy model 'en_core_web_sm' is unavailable")
+            original_errors.append(error)
+            raise error from cause
+
+    monkeypatch.setattr(utterplan_adapter, "compile_document", compile_broken_model)
+
+    with pytest.raises(WorkflowResolutionError) as caught:
+        speech.speak_request(SpeakRequest(text="Hello"))
+
+    error = caught.value
+    from readio.api import describe_error
+
+    public_error = describe_error(error)
+    assert public_error.code == "speech_linguistics_required"
+    assert public_error.details == error.details
+    assert public_error.recoverable is True
+    assert public_error.suggested_action == "install_spacy_model"
+    assert error.code == "speech_linguistics_required"
+    assert error.recoverable is True
+    assert error.suggested_action == "install_spacy_model"
+    assert error.cause is original_errors[0]
+    assert error.__cause__ is original_errors[0]
+    assert isinstance(original_errors[0].__cause__, OSError)
+    assert not any(call[0] == "build" for call in setup["calls"])
 
 
 def _report(status: str, *, replan: tuple[Any, ...] = (), checks: tuple[Any, ...] = ()) -> Any:
@@ -53,7 +251,11 @@ def _install_pipeline(
     profile = SimpleNamespace(
         profile_id="profile-1",
         default_role="narrator",
-        roles={"narrator": object()},
+        roles={
+            "narrator": SimpleNamespace(
+                language="en-US", requirements=SimpleNamespace(token_fields=())
+            )
+        },
     )
     flow = object()
     plan1 = SimpleNamespace(plan_id="render-plan-1")
@@ -168,7 +370,7 @@ def _install_pipeline(
     monkeypatch.setattr(
         plan_adapter,
         "planner_config",
-        lambda language: SimpleNamespace(language=language),
+        lambda language, **options: SimpleNamespace(language=language, **options),
     )
     monkeypatch.setattr(plan_adapter, "compile_document", compile_document)
     monkeypatch.setattr(plan_adapter, "build_render_plan", build_render_plan)
@@ -189,6 +391,99 @@ def _install_pipeline(
     }
 
 
+def test_fallback_safe_speech_uses_best_effort_without_spacy_provisioning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from readio import spacy_resources
+    from readio.integrations import utterplan as utterplan_adapter
+
+    setup = _install_pipeline(monkeypatch, tmp_path)
+    setup["profile"].roles["narrator"].requirements = SimpleNamespace(
+        token_fields=("span", "lemma")
+    )
+    monkeypatch.setattr(
+        spacy_resources,
+        "list_spacy_models",
+        lambda _language: pytest.fail("fallback-safe speech must not inspect spaCy models"),
+    )
+    monkeypatch.setattr(
+        spacy_resources,
+        "ensure_spacy_model",
+        lambda *_args, **_kwargs: pytest.fail("speech must not provision spaCy models"),
+    )
+    planner_configs: list[Any] = []
+
+    def planner_config(
+        language: str, *, spacy_model: str | None = None, require_spacy: bool = False
+    ) -> Any:
+        config = SimpleNamespace(
+            language=language,
+            spacy_model=spacy_model,
+            require_spacy=require_spacy,
+        )
+        planner_configs.append(config)
+        return config
+
+    monkeypatch.setattr(utterplan_adapter, "planner_config", planner_config)
+
+    result = speech.speak_request(SpeakRequest(text="Hello", engine="kokoro", target="kokoro-v1"))
+
+    assert isinstance(result, SpeakResult)
+    assert len(planner_configs) == 1
+    assert planner_configs[0].language == "en-US"
+    assert planner_configs[0].spacy_model is None
+    assert planner_configs[0].require_spacy is False
+    assert any(call[0] == "compose" for call in setup["calls"])
+
+
+@pytest.mark.parametrize("token_fields", [("span", "pos", "tag"), ("morph",)])
+def test_required_linguistics_uses_installed_model_for_profile_requirements(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, token_fields: tuple[str, ...]
+) -> None:
+    from readio import spacy_resources
+    from readio.integrations import utterplan as utterplan_adapter
+
+    original_planner_config = utterplan_adapter.planner_config
+    setup = _install_pipeline(monkeypatch, tmp_path)
+    setup["profile"].roles["narrator"].requirements = SimpleNamespace(token_fields=token_fields)
+    models = tuple(
+        SimpleNamespace(
+            tier=tier,
+            model=model,
+            installed=tier == "sm",
+        )
+        for tier, model in (
+            ("sm", "en_core_web_sm"),
+            ("md", "en_core_web_md"),
+            ("lg", "en_core_web_lg"),
+            ("trf", "en_core_web_trf"),
+        )
+    )
+    monkeypatch.setattr(spacy_resources, "list_spacy_models", lambda _language: models)
+    planner_configs: list[Any] = []
+
+    def planner_config(
+        language: str, *, spacy_model: str | None = None, require_spacy: bool = False
+    ) -> Any:
+        config = original_planner_config(
+            language, spacy_model=spacy_model, require_spacy=require_spacy
+        )
+        planner_configs.append(config)
+        return config
+
+    monkeypatch.setattr(utterplan_adapter, "planner_config", planner_config)
+
+    result = speech.speak_request(SpeakRequest(text="Hello", engine="kokoro", target="kokoro-v1"))
+
+    assert isinstance(result, SpeakResult)
+    assert [call[0] for call in setup["calls"][:3]] == ["profile", "compile", "build"]
+    assert len(planner_configs) == 1
+    linguistics = planner_configs[0].linguistics
+    assert linguistics.use_spacy is True
+    assert linguistics.require_spacy is True
+    assert linguistics.spacy_model == "en_core_web_sm"
+
+
 def test_speak_request_uses_semantic_in_memory_pipeline_and_bounded_replan(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -204,8 +499,8 @@ def test_speak_request_uses_semantic_in_memory_pipeline_and_bounded_replan(
     result = speech.speak_request(request, on_progress=setup["progress"].append)
 
     assert [call[0] for call in setup["calls"]] == [
-        "compile",
         "profile",
+        "compile",
         "build",
         "preflight",
         "build",
@@ -214,7 +509,7 @@ def test_speak_request_uses_semantic_in_memory_pipeline_and_bounded_replan(
         "buffer",
         "compose",
     ]
-    assert setup["calls"][0][1:4] == (request.text, "plain", "en-US")
+    assert setup["calls"][1][1:4] == (request.text, "plain", "en-US")
     assert setup["calls"][3][2] is None
     assert setup["calls"][5][2] is None
     assert setup["calls"][4][3] is setup["plan1"]
@@ -314,6 +609,48 @@ def test_direct_voice_profile_creation_and_stored_profile_overrides(
     assert stored.roles["guide"].language == "fr-FR"
     assert resolved.profile_id != stored.profile_id
     assert not list(tmp_path.iterdir()), "loading and adapting profiles must not persist artifacts"
+
+
+@pytest.mark.parametrize(
+    ("request_language", "expected_language"),
+    [(None, "fr-FR"), ("de-DE", "de-DE")],
+)
+def test_speak_request_uses_profile_role_language(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    request_language: str | None,
+    expected_language: str,
+) -> None:
+    import readio.integrations.voicerender as render_adapter
+
+    setup = _install_pipeline(monkeypatch, tmp_path)
+    stored = RenderProfile(
+        roles={
+            "narrator": RoleProfile(
+                language="fr-FR",
+                binding={"engine": "kokoro", "target_id": "kokoro-v1", "voice": "a"},
+            )
+        },
+        default_role="narrator",
+    ).with_identity()
+    profile_path = tmp_path / "profile.toml"
+
+    def load_profile(path: Path) -> RenderProfile:
+        setup["calls"].append(("profile", path))
+        return stored
+
+    monkeypatch.setattr(render_adapter, "load_render_profile", load_profile)
+    request = SpeakRequest(
+        text="Bonjour",
+        profile=profile_path,
+        language=request_language,
+    )
+
+    speech.speak_request(request)
+
+    assert [call[0] for call in setup["calls"][:3]] == ["profile", "compile", "build"]
+    assert setup["calls"][1][1:4] == (request.text, "plain", expected_language)
+    assert stored.roles["narrator"].language == "fr-FR"
 
 
 def test_profile_and_direct_voice_arguments_are_mutually_exclusive() -> None:
@@ -651,7 +988,7 @@ def test_cancelled_synthesis_does_not_compile(
 @pytest.mark.parametrize(
     ("stage", "blocked_stage", "blocked_count"),
     (
-        ("compile", "profile", 0),
+        ("compile", "build", 0),
         ("profile", "build", 0),
         ("build", "preflight", 0),
         ("preflight", "build", 1),

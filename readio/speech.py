@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +28,76 @@ WorkflowProgressHandler = Callable[[Any], None] | None
 def _code(error: Exception) -> str | None:
     value = getattr(error, "code", None)
     return value if isinstance(value, str) else None
+
+
+_SPACY_REQUIRED_TOKEN_FIELDS = frozenset({"pos", "tag", "morph"})
+_SPACY_MODEL_TIERS = ("sm", "md", "lg", "trf")
+
+
+@dataclass(frozen=True, slots=True)
+class SpeechPlanningRequirements:
+    language: str
+    token_fields: tuple[str, ...]
+    requires_spacy: bool
+    spacy_model: str | None
+    spacy_tier: str | None
+    recommended_spacy_tier: str | None
+    recommended_spacy_model: str | None
+
+
+def _speech_planning_requirements(profile: Any) -> SpeechPlanningRequirements:
+    role_profile = profile.roles[profile.default_role]
+    token_fields = tuple(sorted(set(role_profile.requirements.token_fields)))
+    requires_spacy = bool(_SPACY_REQUIRED_TOKEN_FIELDS.intersection(token_fields))
+    spacy_model = None
+    spacy_tier = None
+    recommended_spacy_tier = None
+    recommended_spacy_model = None
+    if requires_spacy:
+        from readio.spacy_resources import list_spacy_models
+
+        models = sorted(
+            list_spacy_models(role_profile.language),
+            key=lambda model: _SPACY_MODEL_TIERS.index(model.tier),
+        )
+        recommended = models[0]
+        selected = next((model for model in models if model.installed), None)
+        if selected is not None:
+            spacy_model = selected.model
+            spacy_tier = selected.tier
+            recommended = selected
+        recommended_spacy_tier = recommended.tier
+        recommended_spacy_model = recommended.model
+    return SpeechPlanningRequirements(
+        language=role_profile.language,
+        token_fields=token_fields,
+        requires_spacy=requires_spacy,
+        spacy_model=spacy_model,
+        spacy_tier=spacy_tier,
+        recommended_spacy_tier=recommended_spacy_tier,
+        recommended_spacy_model=recommended_spacy_model,
+    )
+
+
+def _speech_linguistics_error(
+    planning: SpeechPlanningRequirements, *, cause: Exception | None = None
+) -> WorkflowResolutionError:
+    required_fields = ", ".join(planning.token_fields)
+    return WorkflowResolutionError(
+        "The selected speech profile requires linguistic annotations for token fields "
+        f"{required_fields}, but no compatible local spaCy model is installed for {planning.language}.",
+        code="speech_linguistics_required",
+        cause=cause,
+        details={
+            "language": planning.language,
+            "required_token_fields": list(planning.token_fields),
+            "spacy_required": True,
+            "recommended_spacy_tier": planning.recommended_spacy_tier,
+            "recommended_spacy_model": planning.recommended_spacy_model,
+        },
+        recoverable=True,
+        suggested_action="install_spacy_model",
+    )
 
 
 def _profile_for_request(request: SpeakRequest) -> Any:
@@ -219,25 +289,7 @@ def speak_request(
     from readio.progress import normalize_workflow_progress
 
     started = time.perf_counter()
-    language = request.language or "en-US"
     compile_progress = normalize_workflow_progress("compile", "utterplan", on_progress)
-    _raise_if_cancelled(cancellation)
-    try:
-        compiled = utterplan_integration.compile_document(
-            request.text,
-            input_format="plain",
-            config=utterplan_integration.planner_config(language),
-            on_progress=compile_progress,
-        )
-    except Exception as error:
-        raise WorkflowStageError(
-            "compile",
-            str(error),
-            package="utterplan",
-            details={"specialist_code": _code(error)},
-            cause=error,
-        ) from error
-
     _raise_if_cancelled(cancellation)
     try:
         profile = _profile_for_request(request)
@@ -248,7 +300,37 @@ def speak_request(
             f"cannot resolve a RenderProfile: {error}", cause=error
         ) from error
     _raise_if_cancelled(cancellation)
+    planning = _speech_planning_requirements(profile)
+    language = planning.language
+    if planning.requires_spacy and planning.spacy_model is None:
+        raise _speech_linguistics_error(planning)
     profile_id = _profile_id(profile)
+    try:
+        compiled = utterplan_integration.compile_document(
+            request.text,
+            input_format="plain",
+            config=utterplan_integration.planner_config(
+                language,
+                spacy_model=planning.spacy_model,
+                require_spacy=planning.requires_spacy,
+            ),
+            on_progress=compile_progress,
+        )
+    except Exception as error:
+        if (
+            planning.requires_spacy
+            and planning.spacy_model is not None
+            and isinstance(error, RuntimeError)
+            and isinstance(error.__cause__, (OSError, ValueError))
+        ):
+            raise _speech_linguistics_error(planning, cause=error) from error
+        raise WorkflowStageError(
+            "compile",
+            str(error),
+            package="utterplan",
+            details={"specialist_code": _code(error)},
+            cause=error,
+        ) from error
     flow_plan = compiled.plan
     _raise_if_cancelled(cancellation)
     try:

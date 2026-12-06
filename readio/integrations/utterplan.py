@@ -95,9 +95,19 @@ def inspect_bundle_projection(
     )
 
 
-def planner_config(language: str) -> Any:
-    """Build UtterPlan's public configuration for literal speech compilation."""
-    return utterplan.PlannerConfig(language=language)
+def planner_config(
+    language: str,
+    *,
+    spacy_model: str | None = None,
+    require_spacy: bool = False,
+) -> Any:
+    """Build UtterPlan's public config for literal speech compilation."""
+    linguistics = utterplan.LinguisticsConfig(
+        use_spacy=True,
+        spacy_model=spacy_model,
+        require_spacy=require_spacy,
+    )
+    return utterplan.PlannerConfig(language=language, linguistics=linguistics)
 
 
 def compile_document(
