@@ -28,3 +28,6 @@ storage = "project"
 
 [ledgers.documentledger.mounts.artifacts]
 storage = "cache"
+
+[ledgers.archledger.mounts.data]
+storage = "project"
