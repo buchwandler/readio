@@ -1,3 +1,8 @@
+[![PyPI - Version](https://img.shields.io/pypi/v/readio)](https://pypi.org/project/readio/)
+![PyPI - Python Version](https://img.shields.io/pypi/pyversions/readio)
+![PyPI - Downloads](https://img.shields.io/pypi/dm/readio)
+[![codecov](https://codecov.io/gh/buchwandler/readio/graph/badge.svg?token=vknxf8WOvU)](https://codecov.io/gh/buchwandler/readio)
+
 # Readio
 
 Readio is a workflow gateway over specialist speech packages. It orchestrates complete text-to-audio and file-to-audio workflows, using a run-scoped temporary workspace by default or an explicitly requested persistent SSMDConvert `.ssmd-bundle`. User-owned render intents describe the requested workflow without duplicating specialist schemas or creating hidden `.readio/` state.
