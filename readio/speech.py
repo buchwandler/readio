@@ -45,7 +45,9 @@ class SpeechPlanningRequirements:
     recommended_spacy_model: str | None
 
 
-def _speech_planning_requirements(profile: Any) -> SpeechPlanningRequirements:
+def _speech_planning_requirements(
+    profile: Any, requested_tier: str | None = None
+) -> SpeechPlanningRequirements:
     role_profile = profile.roles[profile.default_role]
     token_fields = tuple(sorted(set(role_profile.requirements.token_fields)))
     requires_spacy = bool(_SPACY_REQUIRED_TOKEN_FIELDS.intersection(token_fields))
@@ -60,12 +62,17 @@ def _speech_planning_requirements(profile: Any) -> SpeechPlanningRequirements:
             list_spacy_models(role_profile.language),
             key=lambda model: _SPACY_MODEL_TIERS.index(model.tier),
         )
-        recommended = models[0]
-        selected = next((model for model in models if model.installed), None)
+        if requested_tier is None:
+            selected = next((model for model in models if model.installed), None)
+            recommended = selected or models[0]
+        else:
+            recommended = next((model for model in models if model.tier == requested_tier), None)
+            if recommended is None:
+                raise ValueError(f"unsupported spaCy model tier: {requested_tier}")
+            selected = recommended if recommended.installed else None
         if selected is not None:
             spacy_model = selected.model
             spacy_tier = selected.tier
-            recommended = selected
         recommended_spacy_tier = recommended.tier
         recommended_spacy_model = recommended.model
     return SpeechPlanningRequirements(
@@ -300,7 +307,7 @@ def speak_request(
             f"cannot resolve a RenderProfile: {error}", cause=error
         ) from error
     _raise_if_cancelled(cancellation)
-    planning = _speech_planning_requirements(profile)
+    planning = _speech_planning_requirements(profile, request.spacy_model_size)
     language = planning.language
     if planning.requires_spacy and planning.spacy_model is None:
         raise _speech_linguistics_error(planning)

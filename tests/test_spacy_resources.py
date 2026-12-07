@@ -1,14 +1,14 @@
 from __future__ import annotations
 
+import subprocess
 import sys
-from collections import deque
-from typing import Any
 
 import pytest
 
 from readio import spacy_resources
 from readio.api import (
     SpacyModelInfo,
+    SpacyProvisioningError,
     ensure_spacy_model,
     inspect_spacy_model,
     list_spacy_models,
@@ -33,6 +33,7 @@ def _info(
 
 def test_public_api_exposes_stable_model_resource_functions() -> None:
     assert inspect_spacy_model is spacy_resources.inspect_spacy_model
+    assert SpacyProvisioningError is spacy_resources.SpacyProvisioningError
     assert ensure_spacy_model is spacy_resources.ensure_spacy_model
     assert list_spacy_models is spacy_resources.list_spacy_models
 
@@ -137,28 +138,44 @@ def test_ensure_reuses_an_installed_model(monkeypatch: pytest.MonkeyPatch) -> No
 def test_ensure_provisions_missing_model_once_and_verifies_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    reports = deque(
-        [
-            _info(installed=False),
-            _info(installed=True, model_version="3.8.1"),
-        ]
-    )
-    commands: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
-    monkeypatch.setattr(spacy_resources, "inspect_spacy_model", lambda *_args: reports.popleft())
+    calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
     monkeypatch.setattr(
-        spacy_resources.subprocess,
-        "run",
-        lambda *args, **kwargs: commands.append((args, kwargs)),
+        spacy_resources,
+        "inspect_spacy_model",
+        lambda *_args: _info(installed=False),
     )
+
+    def run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append((args, kwargs))
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(args[0], 0, "installed", "")
+        return subprocess.CompletedProcess(
+            args[0],
+            0,
+            '{"ok": true, "spacy_version": "3.8.0", "model_version": "3.8.1"}',
+            "",
+        )
+
+    monkeypatch.setattr(spacy_resources.subprocess, "run", run)
 
     info = ensure_spacy_model("en-US", "sm")
 
-    assert info.installed is True
-    assert info.model_version == "3.8.1"
-    assert commands == [
-        (([sys.executable, "-m", "spacy", "download", "en_core_web_sm"],), {"check": True})
-    ]
-    assert not reports
+    assert info == _info(installed=True, model_version="3.8.1")
+    assert calls[0] == (
+        ([sys.executable, "-m", "spacy", "download", "en_core_web_sm"],),
+        {"check": False, "capture_output": True, "text": True},
+    )
+    assert calls[1] == (
+        (
+            [
+                sys.executable,
+                "-c",
+                spacy_resources._SPACY_VERIFY_SCRIPT,
+                "en_core_web_sm",
+            ],
+        ),
+        {"check": False, "capture_output": True, "text": True},
+    )
 
 
 def test_ensure_does_not_install_spacy_itself(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -177,12 +194,90 @@ def test_ensure_does_not_install_spacy_itself(monkeypatch: pytest.MonkeyPatch) -
         ensure_spacy_model("en-US", "sm")
 
 
-def test_ensure_fails_when_provisioned_model_does_not_load(
+def test_verify_spacy_model_runs_fresh_child_and_parses_versions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    reports = deque([_info(installed=False), _info(installed=False)])
-    monkeypatch.setattr(spacy_resources, "inspect_spacy_model", lambda *_args: reports.popleft())
-    monkeypatch.setattr(spacy_resources.subprocess, "run", lambda *_args, **_kwargs: None)
+    calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    completed = subprocess.CompletedProcess(
+        [],
+        0,
+        '{"ok": true, "spacy_version": "3.8.0", "model_version": "3.8.1"}',
+        "",
+    )
 
-    with pytest.raises(RuntimeError, match="still unavailable after provisioning"):
+    def run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append((args, kwargs))
+        return completed
+
+    monkeypatch.setattr(spacy_resources.subprocess, "run", run)
+
+    assert spacy_resources._verify_spacy_model_in_fresh_process("en_core_web_sm") == (
+        "3.8.0",
+        "3.8.1",
+    )
+    assert calls == [
+        (
+            (
+                [
+                    sys.executable,
+                    "-c",
+                    spacy_resources._SPACY_VERIFY_SCRIPT,
+                    "en_core_web_sm",
+                ],
+            ),
+            {"check": False, "capture_output": True, "text": True},
+        )
+    ]
+
+
+def test_ensure_reports_bounded_installer_failure_diagnostics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        spacy_resources,
+        "inspect_spacy_model",
+        lambda *_args: _info(installed=False),
+    )
+    monkeypatch.setattr(
+        spacy_resources.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 7, "o" * 5001, "e" * 5001),
+    )
+
+    with pytest.raises(SpacyProvisioningError) as error:
         ensure_spacy_model("en-US", "sm")
+
+    assert error.value.language == "en-US"
+    assert error.value.tier == "sm"
+    assert error.value.model == "en_core_web_sm"
+    assert error.value.installer_exit_code == 7
+    assert len(error.value.installer_stdout_tail or "") == 4000
+    assert len(error.value.installer_stderr_tail or "") == 4000
+    assert error.value.verification_failed is False
+    assert error.value.details["installer_exit_code"] == 7
+
+
+def test_ensure_reports_fresh_process_verification_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        spacy_resources,
+        "inspect_spacy_model",
+        lambda *_args: _info(installed=False),
+    )
+    results = iter(
+        [
+            subprocess.CompletedProcess([], 0, "installation succeeded", ""),
+            subprocess.CompletedProcess([], 1, "", "model could not be loaded"),
+        ]
+    )
+    monkeypatch.setattr(spacy_resources.subprocess, "run", lambda *_args, **_kwargs: next(results))
+
+    with pytest.raises(SpacyProvisioningError, match="fresh-process verification failed") as error:
+        ensure_spacy_model("en-US", "sm")
+
+    assert error.value.installer_exit_code == 0
+    assert error.value.installer_stdout_tail == "installation succeeded"
+    assert error.value.verification_stderr_tail == "model could not be loaded"
+    assert error.value.verification_failed is True
+    assert error.value.details["verification_stderr_tail"] == "model could not be loaded"

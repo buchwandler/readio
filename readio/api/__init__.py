@@ -74,6 +74,7 @@ from readio.profiles import (
 from readio.runtime import reset_runtime_providers, runtime_status, set_runtime_providers
 from readio.spacy_resources import (
     SpacyModelInfo,
+    SpacyProvisioningError,
     ensure_spacy_model,
     inspect_spacy_model,
     list_spacy_models,
@@ -216,6 +217,7 @@ __all__ = [
     "SourceChapter",
     "SourceInspection",
     "SpacyModelInfo",
+    "SpacyProvisioningError",
     "SpeakRequest",
     "SpeakResult",
     "SpecialistCapability",

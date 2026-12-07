@@ -280,6 +280,7 @@ class SpeakRequest:
     target: str | None = None
     language: str | None = None
     speaker: str | int | None = None
+    spacy_model_size: Literal["sm", "md", "lg", "trf"] | None = None
     engine_options: Mapping[str, Any] = dataclass_field(default_factory=dict)
     offline: bool = False
     refresh: bool = False
@@ -295,6 +296,8 @@ class SpeakRequest:
             )
         if self.role is not None and self.profile is None:
             raise ValueError("--role requires --profile")
+        if self.spacy_model_size not in (None, "sm", "md", "lg", "trf"):
+            raise ValueError("spacy_model_size must be one of sm, md, lg, or trf")
         object.__setattr__(self, "engine_options", MappingProxyType(dict(self.engine_options)))
 
 

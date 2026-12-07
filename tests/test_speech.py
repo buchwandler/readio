@@ -88,6 +88,58 @@ def test_speech_planning_requirements_selects_first_installed_model_by_tier(
     assert planning.recommended_spacy_model == "en_core_web_md"
 
 
+def test_speech_planning_requirements_uses_requested_installed_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from readio import spacy_resources
+
+    models = (
+        SimpleNamespace(tier="sm", model="en_core_web_sm", installed=True),
+        SimpleNamespace(tier="md", model="en_core_web_md", installed=False),
+        SimpleNamespace(tier="lg", model="en_core_web_lg", installed=True),
+        SimpleNamespace(tier="trf", model="en_core_web_trf", installed=False),
+    )
+    monkeypatch.setattr(spacy_resources, "list_spacy_models", lambda _language: models)
+    role = SimpleNamespace(
+        language="en-US",
+        requirements=SimpleNamespace(token_fields=("pos",)),
+    )
+    profile = SimpleNamespace(default_role="narrator", roles={"narrator": role})
+
+    planning = speech._speech_planning_requirements(profile, "lg")
+
+    assert planning.spacy_model == "en_core_web_lg"
+    assert planning.spacy_tier == "lg"
+    assert planning.recommended_spacy_tier == "lg"
+    assert planning.recommended_spacy_model == "en_core_web_lg"
+
+
+def test_speech_planning_requirements_recommends_requested_missing_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from readio import spacy_resources
+
+    models = (
+        SimpleNamespace(tier="sm", model="en_core_web_sm", installed=True),
+        SimpleNamespace(tier="md", model="en_core_web_md", installed=False),
+        SimpleNamespace(tier="lg", model="en_core_web_lg", installed=False),
+        SimpleNamespace(tier="trf", model="en_core_web_trf", installed=False),
+    )
+    monkeypatch.setattr(spacy_resources, "list_spacy_models", lambda _language: models)
+    role = SimpleNamespace(
+        language="en-US",
+        requirements=SimpleNamespace(token_fields=("pos",)),
+    )
+    profile = SimpleNamespace(default_role="narrator", roles={"narrator": role})
+
+    planning = speech._speech_planning_requirements(profile, "lg")
+
+    assert planning.spacy_model is None
+    assert planning.spacy_tier is None
+    assert planning.recommended_spacy_tier == "lg"
+    assert planning.recommended_spacy_model == "en_core_web_lg"
+
+
 def test_speech_planning_requirements_recommends_smallest_model_when_none_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -149,7 +201,7 @@ def test_required_linguistics_without_installed_model_fails_before_compile(
     monkeypatch.setattr(speech, "_profile_for_request", lambda _request: profile)
 
     with pytest.raises(WorkflowResolutionError) as caught:
-        speech.speak_request(SpeakRequest(text="Bonjour", offline=offline))
+        speech.speak_request(SpeakRequest(text="Bonjour", offline=offline, spacy_model_size="lg"))
 
     error = caught.value
     assert error.code == "speech_linguistics_required"
@@ -159,8 +211,8 @@ def test_required_linguistics_without_installed_model_fails_before_compile(
         "language": "fr-FR",
         "required_token_fields": ["pos", "span", "tag"],
         "spacy_required": True,
-        "recommended_spacy_tier": "sm",
-        "recommended_spacy_model": "fr_core_news_sm",
+        "recommended_spacy_tier": "lg",
+        "recommended_spacy_model": "fr_core_news_lg",
     }
     assert "fr-FR" in str(error)
     assert not any(call[0] in {"compile", "build"} for call in setup["calls"])
@@ -889,6 +941,9 @@ def test_speak_request_validates_boundary_and_copies_engine_options() -> None:
         SpeakRequest(text="hello", profile=Path("profile.toml"), voice="engine:target/voice")
     with pytest.raises(ValueError, match="requires --profile"):
         SpeakRequest(text="hello", role="narrator")
+    with pytest.raises(ValueError, match="spacy_model_size"):
+        SpeakRequest(text="hello", spacy_model_size="en_core_web_lg")
+    assert SpeakRequest(text="hello", spacy_model_size="lg").spacy_model_size == "lg"
 
     options = {"speed": 1.0}
     request = SpeakRequest(text="hello", engine_options=options)
