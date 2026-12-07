@@ -1,0 +1,30 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: v0.6.12
+git_base_ref: 5474ef9e108956dc5d63a3ca2b62d42a6b48e527
+git_base_sha: 5474ef9e108956dc5d63a3ca2b62d42a6b48e527
+git_head_ref: fc749fdb9059c733e9f1423caccdba145fbc0140
+git_head_sha: fc749fdb9059c733e9f1423caccdba145fbc0140
+git_object_format: sha1
+include_merges: nontrivial
+entries:
+  - kind: added
+    summary: Added spaCy model tier selection and verified provisioning with structured error diagnostics
+    status: accepted
+    source_refs:
+      - git:fc749fdb9059c733e9f1423caccdba145fbc0140
+    paths:
+      - readio/api/__init__.py
+      - readio/api/types.py
+      - readio/spacy_resources.py
+      - readio/speech.py
+      - tests/test_spacy_resources.py
+      - tests/test_speech.py
+    sources:
+      - git:fc749fdb9059c733e9f1423caccdba145fbc0140
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"

@@ -1,0 +1,17 @@
+rows:
+  - sha: fc749fdb9059c733e9f1423caccdba145fbc0140
+    inspected: true
+    inspected_paths:
+      - readio/api/__init__.py
+      - readio/api/types.py
+      - readio/spacy_resources.py
+      - readio/speech.py
+      - tests/test_spacy_resources.py
+      - tests/test_speech.py
+    observed_behavior: Speech requests can select a spaCy model tier; model provisioning verifies loading in a fresh process and reports structured failure diagnostics.
+    public_impact: public
+    decision: accepted
+    target_entry_key: null
+    target_entry_id: null
+    notes: ""
+    stale: false

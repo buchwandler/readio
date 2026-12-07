@@ -66,10 +66,12 @@ def _speech_planning_requirements(
             selected = next((model for model in models if model.installed), None)
             recommended = selected or models[0]
         else:
-            recommended = next((model for model in models if model.tier == requested_tier), None)
-            if recommended is None:
+            selected = next((model for model in models if model.tier == requested_tier), None)
+            if selected is None:
                 raise ValueError(f"unsupported spaCy model tier: {requested_tier}")
-            selected = recommended if recommended.installed else None
+            recommended = selected
+            if not selected.installed:
+                selected = None
         if selected is not None:
             spacy_model = selected.model
             spacy_tier = selected.tier

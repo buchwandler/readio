@@ -1,0 +1,34 @@
+schema_version: 1
+object_type: commit_audit_sheet
+versioning:
+  schema_version: 1
+  revision: 1
+release_version: v0.6.12
+git_base_ref: v0.6.11
+git_base_sha: 5474ef9e108956dc5d63a3ca2b62d42a6b48e527
+git_head_ref: HEAD
+git_head_sha: fc749fdb9059c733e9f1423caccdba145fbc0140
+git_range: 5474ef9e108956dc5d63a3ca2b62d42a6b48e527..fc749fdb9059c733e9f1423caccdba145fbc0140
+commit_count: 1
+rows:
+  - sha: fc749fdb9059c733e9f1423caccdba145fbc0140
+    source_ref: git:fc749fdb9059c733e9f1423caccdba145fbc0140
+    short_sha: fc749fd
+    changed_paths:
+      - readio/api/__init__.py
+      - readio/api/types.py
+      - readio/spacy_resources.py
+      - readio/speech.py
+      - tests/test_spacy_resources.py
+      - tests/test_speech.py
+    stats:
+      files_changed: 6
+      insertions: 351
+      deletions: 38
+    inspected: false
+    inspected_paths: []
+    observed_behavior: ""
+    public_impact: unknown
+    decision: needs_review
+    stale: false
+    evidence_subject: "feat: set spacy version"

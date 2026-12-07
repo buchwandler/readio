@@ -1,0 +1,31 @@
+{
+  "candidate_count": 1,
+  "candidates": [
+    {
+      "additions": 351,
+      "deletions": 38,
+      "patch_file": "fc749fdb9059c733e9f1423caccdba145fbc0140.patch",
+      "patch_sha256": "be4ff1e56a2c3c3b062d4479e6e60fe928b2abe91e766467d8b67305073f3123",
+      "paths": [
+        "readio/api/__init__.py",
+        "readio/api/types.py",
+        "readio/spacy_resources.py",
+        "readio/speech.py",
+        "tests/test_spacy_resources.py",
+        "tests/test_speech.py"
+      ],
+      "sha": "fc749fdb9059c733e9f1423caccdba145fbc0140",
+      "short_sha": "fc749fd",
+      "source_ref": "git:fc749fdb9059c733e9f1423caccdba145fbc0140"
+    }
+  ],
+  "git_base_ref": "5474ef9e108956dc5d63a3ca2b62d42a6b48e527",
+  "git_base_sha": "5474ef9e108956dc5d63a3ca2b62d42a6b48e527",
+  "git_head_ref": "fc749fdb9059c733e9f1423caccdba145fbc0140",
+  "git_head_sha": "fc749fdb9059c733e9f1423caccdba145fbc0140",
+  "git_object_format": "sha1",
+  "include_merges": "nontrivial",
+  "object_type": "git_evidence_manifest",
+  "release_version": "v0.6.12",
+  "schema_version": 1
+}
