@@ -286,6 +286,34 @@ def _report(status: str, *, replan: tuple[Any, ...] = (), checks: tuple[Any, ...
     return SimpleNamespace(status=status, replan=replan, checks=checks)
 
 
+def _late_replan_result() -> Any:
+    report = _report(
+        "replan",
+        replan=(
+            SimpleNamespace(
+                segment_number=2,
+                segment_id=_SEGMENT_ID,
+                metric="model_tokens",
+                measured=42,
+                maximum=None,
+            ),
+        ),
+    )
+    return SimpleNamespace(
+        rendered=(),
+        warnings=(),
+        error="provider rejected the synthesis request",
+        error_code="preflight.replan",
+        error_segment_number=2,
+        error_segment_id=_SEGMENT_ID,
+        error_engine="mimo",
+        error_type="CapacityError",
+        error_diagnostic={"reason": "fresh context feedback"},
+        selection_complete=False,
+        fresh_preflight=report,
+    )
+
+
 def _install_pipeline(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -663,6 +691,28 @@ def test_direct_voice_profile_creation_and_stored_profile_overrides(
     assert not list(tmp_path.iterdir()), "loading and adapting profiles must not persist artifacts"
 
 
+def test_speak_request_synthesizes_direct_mimo_selector_with_fake_backend(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    setup = _install_pipeline(monkeypatch, tmp_path)
+    request = SpeakRequest(
+        text="Who is there?",
+        voice="mimo:mimo-v2.5-tts/Chloe",
+        language="en-us",
+    )
+
+    result = speech.speak_request(request)
+
+    profile_options = setup["calls"][0][1]
+    assert profile_options["engine"] == "mimo"
+    assert profile_options["target_id"] == "mimo-v2.5-tts"
+    assert profile_options["voice"] == "Chloe"
+    assert profile_options["language"] == "en-us"
+    stages = [call[0] for call in setup["calls"]]
+    assert stages.index("preflight") < stages.index("render") < stages.index("compose")
+    assert isinstance(result, SpeakResult)
+
+
 @pytest.mark.parametrize(
     ("request_language", "expected_language"),
     [(None, "fr-FR"), ("de-DE", "de-DE")],
@@ -710,7 +760,7 @@ def test_profile_and_direct_voice_arguments_are_mutually_exclusive() -> None:
         SpeakRequest(text="hello", profile=Path("profile.toml"), engine="kokoro")
 
 
-def test_preflight_rejection_keeps_segment_identity_and_measurements(
+def test_preflight_rejection_uses_detail_source_and_occurrence_fields(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     failure = SimpleNamespace(
@@ -720,7 +770,8 @@ def test_preflight_rejection_keeps_segment_identity_and_measurements(
         metric="max_words",
         measured=150,
         maximum=100,
-        error="capacity exceeded",
+        source="fake.measure",
+        detail="capacity exceeded",
     )
     setup = _install_pipeline(
         monkeypatch, tmp_path, preflights=[_report("reject", checks=(failure,))]
@@ -733,10 +784,68 @@ def test_preflight_rejection_keeps_segment_identity_and_measurements(
     assert error.stage == "preflight"
     assert error.package == "voicerender"
     assert error.selector == f"speech 4 ({_SEGMENT_ID})"
-    assert "max_words 150 / 100" in str(error)
-    assert error.details["checks"]
+    assert "capacity exceeded" in str(error)
+    assert "max_words=150/100" in str(error)
+    assert "source=fake.measure" in str(error)
+    assert error.details["specialist_code"] == "voicerender.preflight.reject"
+    assert error.details["first_failure"] == {
+        "source": "fake.measure",
+        "detail": "capacity exceeded",
+        "segment_number": 4,
+        "segment_id": _SEGMENT_ID,
+    }
+    assert error.details["status"] == "reject"
+    assert error.details["checks"][0]["detail"] == "capacity exceeded"
+    assert error.details["checks"][0]["source"] == "fake.measure"
     assert isinstance(error.cause, RuntimeError)
     assert not any(call[0] in {"render", "compose"} for call in setup["calls"])
+
+
+def test_preflight_rejection_omits_null_measurements(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    failure = SimpleNamespace(
+        status="error",
+        segment_number=1,
+        segment_id=_SEGMENT_ID,
+        metric="unknown",
+        measured=None,
+        maximum=None,
+        source="fake.no_measurement",
+        detail="Engine did not provide an authoritative request measurement",
+    )
+    setup = _install_pipeline(
+        monkeypatch, tmp_path, preflights=[_report("reject", checks=(failure,))]
+    )
+
+    with pytest.raises(WorkflowStageError) as caught:
+        speech.speak_request(SpeakRequest(text="hello", engine="kokoro", target="kokoro-v1"))
+
+    message = str(caught.value)
+    assert "Engine did not provide an authoritative request measurement" in message
+    assert "source=fake.no_measurement" in message
+    assert "unknown None / None" not in message
+    assert "None / None" not in message
+    assert "unknown" not in message
+    assert caught.value.details["checks"][0]["source"] == "fake.no_measurement"
+    assert not any(call[0] in {"render", "compose"} for call in setup["calls"])
+
+
+def test_preflight_rejection_without_occurrence_fields_has_no_selector(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    failure = SimpleNamespace(
+        status="error",
+        source="fake.unidentified",
+        detail="unidentified preflight failure",
+    )
+    _install_pipeline(monkeypatch, tmp_path, preflights=[_report("reject", checks=(failure,))])
+
+    with pytest.raises(WorkflowStageError) as caught:
+        speech.speak_request(SpeakRequest(text="hello", engine="kokoro", target="kokoro-v1"))
+
+    assert caught.value.selector is None
+    assert "unidentified preflight failure" in str(caught.value)
 
 
 def test_render_failure_preserves_specialist_diagnostics_and_occurrence_identity(
@@ -775,6 +884,113 @@ def test_render_failure_preserves_specialist_diagnostics_and_occurrence_identity
     assert error.details["error_engine"] == "kokoro"
     assert error.details["error_diagnostic"] == {"reason": "unavailable"}
     assert isinstance(error.cause, RuntimeError)
+    assert not any(call[0] == "compose" for call in setup["calls"])
+
+
+def test_late_render_replan_builds_new_plan_and_restarts_preflight(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import readio.integrations.voicerender as render_adapter
+
+    setup = _install_pipeline(monkeypatch, tmp_path, preflights=[_report("ok"), _report("ok")])
+    late_replan = _late_replan_result()
+    render_results = [late_replan, setup["rendered"]]
+
+    def render_memory(plan: Any, *, preflight: Any, on_event: Any) -> Any:
+        setup["calls"].append(("render", plan, preflight))
+        return render_results.pop(0)
+
+    monkeypatch.setattr(render_adapter, "render_renderplan_memory", render_memory)
+
+    result = speech.speak_request(SpeakRequest(text="hello", engine="mimo", target="mimo-v2.5-tts"))
+
+    assert isinstance(result, SpeakResult)
+    assert [call[0] for call in setup["calls"]] == [
+        "profile",
+        "compile",
+        "build",
+        "preflight",
+        "render",
+        "build",
+        "preflight",
+        "render",
+        "buffer",
+        "compose",
+    ]
+    build_calls = [call for call in setup["calls"] if call[0] == "build"]
+    assert build_calls[1][3] is setup["plan1"]
+    assert build_calls[1][4] is late_replan.fresh_preflight
+    preflight_calls = [call for call in setup["calls"] if call[0] == "preflight"]
+    assert preflight_calls[0][1] is setup["plan1"]
+    assert preflight_calls[1][1] is setup["plan2"]
+
+
+def test_late_replan_rejects_repeated_plan_identity(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import readio.integrations.voicerender as render_adapter
+
+    setup = _install_pipeline(
+        monkeypatch, tmp_path, preflights=[_report("ok")], repeated_replan=True
+    )
+    late_replan = _late_replan_result()
+    monkeypatch.setattr(
+        render_adapter,
+        "render_renderplan_memory",
+        lambda plan, **options: setup["calls"].append(("late-render", plan)) or late_replan,
+    )
+
+    with pytest.raises(
+        WorkflowReplanError, match="did not produce a new RenderPlan identity"
+    ) as caught:
+        speech.speak_request(SpeakRequest(text="hello", engine="mimo", target="mimo-v2.5-tts"))
+
+    assert caught.value.details["previous_render_plan_id"] == "render-plan-1"
+    assert caught.value.details["replanned_render_plan_id"] == "render-plan-1"
+    assert len([call for call in setup["calls"] if call[0] == "preflight"]) == 1
+    assert not any(call[0] == "compose" for call in setup["calls"])
+
+
+def test_replan_budget_is_shared_by_early_and_late_feedback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import readio.integrations.utterplan as plan_adapter
+    import readio.integrations.voicerender as render_adapter
+
+    late_replan = _late_replan_result()
+    early_replan = _report("replan", replan=late_replan.fresh_preflight.replan)
+    setup = _install_pipeline(
+        monkeypatch,
+        tmp_path,
+        preflights=[early_replan, _report("ok"), _report("ok")],
+    )
+    next_plan_number = 2
+
+    def build_plan(
+        _flow: Any, _profile: Any, *, previous_plan: Any = None, preflight: Any = None
+    ) -> Any:
+        nonlocal next_plan_number
+        setup["calls"].append(("mixed-build", previous_plan, preflight))
+        if previous_plan is None:
+            return setup["plan1"]
+        plan = SimpleNamespace(plan_id=f"render-plan-{next_plan_number}")
+        next_plan_number += 1
+        return plan
+
+    def render_late_replan(plan: Any, **_options: Any) -> Any:
+        setup["calls"].append(("late-render", plan))
+        return late_replan
+
+    monkeypatch.setattr(plan_adapter, "build_render_plan", build_plan)
+    monkeypatch.setattr(render_adapter, "render_renderplan_memory", render_late_replan)
+    monkeypatch.setattr(speech, "MAX_SPEAK_REPLANS", 2)
+
+    with pytest.raises(WorkflowReplanError, match="more than 2 replans") as caught:
+        speech.speak_request(SpeakRequest(text="hello", engine="mimo", target="mimo-v2.5-tts"))
+
+    assert caught.value.details["replan_count"] == 2
+    assert len([call for call in setup["calls"] if call[0] == "preflight"]) == 3
+    assert len([call for call in setup["calls"] if call[0] == "late-render"]) == 2
     assert not any(call[0] == "compose" for call in setup["calls"])
 
 

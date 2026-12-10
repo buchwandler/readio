@@ -10,6 +10,7 @@ status: accepted
 version: 2
 body_format: markdown
 ---
+
 ### State and contracts
 
 The intent is user-owned and separate from the VoiceRender RenderProfile. Readio maintains no hidden `.readio/` workspace, parallel manifest or status database. Specialist artifacts remain in their bundle. Plans, results and progress events are orchestration values; inspection derives state from specialist APIs.

@@ -10,4 +10,5 @@ status: accepted
 version: 2
 body_format: markdown
 ---
+
 The implemented design uses one canonical request and planner for CLI, API and MCP rather than separate orchestrators. Intent and RenderProfile are distinct, and the specialist packages retain ownership of their formats and validation. These are descriptions of current design, not independently recorded decision histories.

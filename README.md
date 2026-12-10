@@ -14,6 +14,7 @@ Specialist packages own validation, schemas, persisted artifacts, reports, and k
 ```bash
 python -m pip install readio
 python -m pip install "readio[kokoro]"  # or another supported VoiceRender engine extra
+python -m pip install "readio[mimo]"  # for the MimoSynth engine
 ```
 
 `readio[documents]` enables SSMDConvert's optional PDF and DOCX support; `readio[spacy]` enables UtterPlan's optional spaCy support. Readio requires Python 3.10 or newer.

@@ -212,6 +212,27 @@ def _plan_id(plan: Any) -> str:
     return plan_id if isinstance(plan_id, str) and plan_id else plan.computed_id()
 
 
+def _preflight_check_details(item: Any) -> Any:
+    to_dict = getattr(item, "to_dict", None)
+    if callable(to_dict):
+        value = to_dict()
+        if isinstance(value, Mapping):
+            return {str(key): item_value for key, item_value in value.items()}
+    if isinstance(item, Mapping):
+        return dict(item)
+    fields = (
+        "status",
+        "segment_number",
+        "segment_id",
+        "metric",
+        "measured",
+        "maximum",
+        "source",
+        "detail",
+    )
+    return {name: getattr(item, name) for name in fields if hasattr(item, name)}
+
+
 def _preflight_details(report: Any) -> dict[str, object]:
     to_dict = getattr(report, "to_dict", None)
     if callable(to_dict):
@@ -222,10 +243,7 @@ def _preflight_details(report: Any) -> dict[str, object]:
         item.to_dict() if callable(getattr(item, "to_dict", None)) else item
         for item in getattr(report, "replan", ())
     )
-    checks = tuple(
-        item.to_dict() if callable(getattr(item, "to_dict", None)) else item
-        for item in getattr(report, "checks", ())
-    )
+    checks = tuple(_preflight_check_details(item) for item in getattr(report, "checks", ()))
     return {"status": getattr(report, "status", None), "replan": requests, "checks": checks}
 
 
@@ -241,21 +259,51 @@ def _replan_summary(report: Any) -> tuple[str, ...]:
     return tuple(summaries)
 
 
+def _check_field(item: Any, name: str, default: Any = None) -> Any:
+    if isinstance(item, Mapping):
+        return item.get(name, default)
+    return getattr(item, name, default)
+
+
+def _check_selector(item: Any) -> str | None:
+    number = _check_field(item, "segment_number")
+    segment_id = _check_field(item, "segment_id")
+    if number is None and segment_id is None:
+        return None
+    if number is None:
+        return f"speech ({segment_id})"
+    if segment_id is None:
+        return f"speech {number}"
+    return f"speech {number} ({segment_id})"
+
+
 def _check_summary(report: Any) -> tuple[str, ...]:
     summaries: list[str] = []
     for item in getattr(report, "checks", ()):
-        if getattr(item, "status", None) == "ok":
+        if _check_field(item, "status") == "ok":
             continue
-        number = getattr(item, "segment_number", "?")
-        segment_id = getattr(item, "segment_id", "unknown")
-        metric = getattr(item, "metric", None) or "measurement"
-        measured = getattr(item, "measured", None)
-        maximum = getattr(item, "maximum", None)
-        detail = getattr(item, "error", None)
-        summaries.append(
-            f"speech {number} ({segment_id}): {metric} {measured} / {maximum}"
-            + (f" ({detail})" if detail else "")
-        )
+        identity = _check_selector(item)
+        parts: list[str] = []
+        detail = _check_field(item, "detail")
+        if detail:
+            parts.append(str(detail))
+        metric = _check_field(item, "metric")
+        measured = _check_field(item, "measured")
+        maximum = _check_field(item, "maximum")
+        if measured is not None or maximum is not None:
+            metric_name = str(metric) if metric and metric != "unknown" else None
+            if measured is not None and maximum is not None:
+                value = f"{measured}/{maximum}"
+            elif measured is not None:
+                value = str(measured)
+            else:
+                value = f"maximum={maximum}"
+            parts.append(f"{metric_name}={value}" if metric_name else value)
+        source = _check_field(item, "source")
+        if source:
+            parts.append(f"source={source}")
+        summary = "; ".join(parts)
+        summaries.append(f"{identity}: {summary}" if identity and summary else identity or summary)
     return tuple(summaries)
 
 
@@ -357,56 +405,10 @@ def speak_request(
     _raise_if_cancelled(cancellation)
     seen_plan_ids: set[str] = set()
     replan_count = 0
-    while True:
-        _raise_if_cancelled(cancellation)
-        current_plan_id = _plan_id(render_plan)
-        if current_plan_id in seen_plan_ids:
-            raise WorkflowReplanError(
-                f"UtterPlan repeated RenderPlan identity {current_plan_id} during replanning",
-                details={"render_plan_id": current_plan_id},
-            )
-        seen_plan_ids.add(current_plan_id)
-        try:
-            preflight = voicerender_integration.preflight_render_plan(
-                render_plan,
-                output=None,
-                on_event=normalize_workflow_progress("render", "voicerender", on_progress),
-            )
-        except Exception as error:
-            raise WorkflowStageError(
-                "preflight",
-                str(error),
-                package="voicerender",
-                variant=profile_id,
-                details={"specialist_code": _code(error)},
-                cause=error,
-            ) from error
 
-        _raise_if_cancelled(cancellation)
-        status = getattr(preflight, "status", None)
-        if status == "ok":
-            break
-        details = _preflight_details(preflight)
-        summary = _replan_summary(preflight)
-        if status == "reject":
-            failures = _check_summary(preflight)
-            message = "; ".join(failures) or "VoiceRender rejected the plan without a check detail"
-            cause = RuntimeError(message)
-            selector = failures[0].split(":", 1)[0] if failures else None
-            raise WorkflowStageError(
-                "preflight",
-                message,
-                package="voicerender",
-                variant=profile_id,
-                selector=selector,
-                cause=cause,
-                details={**details, "specialist_code": "voicerender.preflight.reject"},
-            ) from cause
-        if status != "replan":
-            raise WorkflowStateError(
-                f"VoiceRender returned an unknown preflight status {status!r}",
-                details=details,
-            )
+    def refine_plan(preflight_report: Any, summary: tuple[str, ...]) -> None:
+        nonlocal render_plan, replan_count
+        details = _preflight_details(preflight_report)
         if replan_count >= MAX_SPEAK_REPLANS:
             raise WorkflowReplanError(
                 f"VoiceRender requested more than {MAX_SPEAK_REPLANS} replans: "
@@ -414,12 +416,13 @@ def speak_request(
                 details={**details, "replan_count": replan_count},
             )
         _raise_if_cancelled(cancellation)
+        current_plan_id = _plan_id(render_plan)
         try:
             refined_plan = utterplan_integration.build_render_plan(
                 flow_plan,
                 profile,
                 previous_plan=render_plan,
-                preflight=preflight,
+                preflight=preflight_report,
             )
         except Exception as error:
             raise WorkflowStageError(
@@ -446,59 +449,138 @@ def speak_request(
         render_plan = refined_plan
         replan_count += 1
 
-    _raise_if_cancelled(cancellation)
-    try:
-        rendered = voicerender_integration.render_renderplan_memory(
-            render_plan,
-            preflight=preflight,
-            on_event=normalize_workflow_progress("render", "voicerender", on_progress),
-        )
-    except Exception as error:
-        raise WorkflowStageError(
-            "render",
-            str(error),
-            package="voicerender",
-            variant=profile_id,
-            details={"specialist_code": _code(error)},
-            cause=error,
-        ) from error
-    _raise_if_cancelled(cancellation)
-    if getattr(rendered, "error", None) is not None or not getattr(
-        rendered, "selection_complete", False
-    ):
-        error_message = (
-            getattr(rendered, "error", None) or "VoiceRender returned an incomplete selection"
-        )
-        segment_number = getattr(rendered, "error_segment_number", None)
-        segment_id = getattr(rendered, "error_segment_id", None)
-        selector = (
-            f"speech {segment_number} ({segment_id})"
-            if segment_number is not None or segment_id is not None
-            else None
-        )
-        details = {
-            "error": error_message,
-            "error_code": getattr(rendered, "error_code", None),
-            "error_segment_number": segment_number,
-            "error_segment_id": segment_id,
-            "error_engine": getattr(rendered, "error_engine", None),
-            "error_type": getattr(rendered, "error_type", None),
-            "error_diagnostic": getattr(rendered, "error_diagnostic", None),
-            "fresh_preflight": _preflight_details(rendered.fresh_preflight)
-            if getattr(rendered, "fresh_preflight", None) is not None
-            else None,
-        }
-        cause = RuntimeError(str(error_message))
-        raise WorkflowStageError(
-            "render",
-            str(error_message),
-            package="voicerender",
-            variant=profile_id,
-            selector=selector,
-            cause=cause,
-            details={**details, "specialist_code": getattr(rendered, "error_code", None)},
-        ) from cause
+    while True:
+        while True:
+            _raise_if_cancelled(cancellation)
+            current_plan_id = _plan_id(render_plan)
+            if current_plan_id in seen_plan_ids:
+                raise WorkflowReplanError(
+                    f"UtterPlan repeated RenderPlan identity {current_plan_id} during replanning",
+                    details={"render_plan_id": current_plan_id},
+                )
+            seen_plan_ids.add(current_plan_id)
+            try:
+                preflight = voicerender_integration.preflight_render_plan(
+                    render_plan,
+                    output=None,
+                    on_event=normalize_workflow_progress("render", "voicerender", on_progress),
+                )
+            except Exception as error:
+                raise WorkflowStageError(
+                    "preflight",
+                    str(error),
+                    package="voicerender",
+                    variant=profile_id,
+                    details={"specialist_code": _code(error)},
+                    cause=error,
+                ) from error
 
+            _raise_if_cancelled(cancellation)
+            status = getattr(preflight, "status", None)
+            if status == "ok":
+                break
+            details = _preflight_details(preflight)
+            summary = _replan_summary(preflight)
+            if status == "reject":
+                failures = _check_summary(preflight)
+                first_check = next(
+                    (
+                        item
+                        for item in getattr(preflight, "checks", ())
+                        if _check_field(item, "status") != "ok"
+                    ),
+                    None,
+                )
+                message = (
+                    "; ".join(failures) or "VoiceRender rejected the plan without a check detail"
+                )
+                cause = RuntimeError(message)
+                selector = _check_selector(first_check) if first_check is not None else None
+                error_details = {**details, "specialist_code": "voicerender.preflight.reject"}
+                if first_check is not None:
+                    error_details["first_failure"] = {
+                        name: _check_field(first_check, name)
+                        for name in ("source", "detail", "segment_number", "segment_id")
+                    }
+                raise WorkflowStageError(
+                    "preflight",
+                    message,
+                    package="voicerender",
+                    variant=profile_id,
+                    selector=selector,
+                    cause=cause,
+                    details=error_details,
+                ) from cause
+            if status != "replan":
+                raise WorkflowStateError(
+                    f"VoiceRender returned an unknown preflight status {status!r}",
+                    details=details,
+                )
+            refine_plan(preflight, summary)
+
+        _raise_if_cancelled(cancellation)
+        try:
+            rendered = voicerender_integration.render_renderplan_memory(
+                render_plan,
+                preflight=preflight,
+                on_event=normalize_workflow_progress("render", "voicerender", on_progress),
+            )
+        except Exception as error:
+            raise WorkflowStageError(
+                "render",
+                str(error),
+                package="voicerender",
+                variant=profile_id,
+                details={"specialist_code": _code(error)},
+                cause=error,
+            ) from error
+        _raise_if_cancelled(cancellation)
+        fresh_preflight = getattr(rendered, "fresh_preflight", None)
+        if (
+            getattr(rendered, "error_code", None) == "preflight.replan"
+            and getattr(fresh_preflight, "status", None) == "replan"
+        ):
+            refine_plan(fresh_preflight, _replan_summary(fresh_preflight))
+            continue
+        if getattr(rendered, "error", None) is not None or not getattr(
+            rendered, "selection_complete", False
+        ):
+            error_message = (
+                getattr(rendered, "error", None) or "VoiceRender returned an incomplete selection"
+            )
+            segment_number = getattr(rendered, "error_segment_number", None)
+            segment_id = getattr(rendered, "error_segment_id", None)
+            selector = (
+                f"speech {segment_number} ({segment_id})"
+                if segment_number is not None or segment_id is not None
+                else None
+            )
+            error_details = {
+                "error": error_message,
+                "error_code": getattr(rendered, "error_code", None),
+                "error_segment_number": segment_number,
+                "error_segment_id": segment_id,
+                "error_engine": getattr(rendered, "error_engine", None),
+                "error_type": getattr(rendered, "error_type", None),
+                "error_diagnostic": getattr(rendered, "error_diagnostic", None),
+                "fresh_preflight": _preflight_details(fresh_preflight)
+                if fresh_preflight is not None
+                else None,
+            }
+            cause = RuntimeError(str(error_message))
+            raise WorkflowStageError(
+                "render",
+                str(error_message),
+                package="voicerender",
+                variant=profile_id,
+                selector=selector,
+                cause=cause,
+                details={
+                    **error_details,
+                    "specialist_code": getattr(rendered, "error_code", None),
+                },
+            ) from cause
+        break
     audio_buffers: dict[tuple[int, str], Any] = {}
     render_warnings = list(getattr(rendered, "warnings", ()))
     for occurrence in rendered.rendered:

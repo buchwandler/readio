@@ -35,8 +35,6 @@ Readio requires Python 3.10 or newer. Specialist integration uses package-root p
 
 Users and applications access Readio through its CLI or Python API. An optional stdio MCP adapter exposes task-oriented tools through the same public gateway. Readio coordinates SSMDConvert, UtterPlan, VoiceRender, AudioCompose and AudioExport; specialist tools remain available for stage-specific control. Users supply sources, profiles, intent files and explicit output or persistent bundle paths.
 
-
-
 ## Business Context
 
 <!-- archledger: no accepted records for this section yet -->
@@ -55,15 +53,13 @@ Translate intent into the canonical `RenderRequest`, inspect specialist state to
 
 # Building Block View
 
-| Building block | Responsibility | Source |
-| --- | --- | --- |
-| Public gateway | `Readio` requests, inspection, rendering, profile and model operations | `readio/api/` |
-| CLI and MCP adapters | Command-line and optional stdio interfaces | `readio/cli.py`, `readio/mcp/server.py` |
-| Intent and workflow | Parse and resolve intent; inspect, plan and sequence execution | `readio/intent*.py`, `readio/render_workflow.py`, `readio/workflow.py` |
-| Specialist integrations | Adapt public package APIs and results | `readio/integrations/` |
-| Speech and playback | Direct synthesis and local playback | `readio/speech.py`, `readio/playback.py` |
-
-
+| Building block          | Responsibility                                                         | Source                                                                 |
+| ----------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Public gateway          | `Readio` requests, inspection, rendering, profile and model operations | `readio/api/`                                                          |
+| CLI and MCP adapters    | Command-line and optional stdio interfaces                             | `readio/cli.py`, `readio/mcp/server.py`                                |
+| Intent and workflow     | Parse and resolve intent; inspect, plan and sequence execution         | `readio/intent*.py`, `readio/render_workflow.py`, `readio/workflow.py` |
+| Specialist integrations | Adapt public package APIs and results                                  | `readio/integrations/`                                                 |
+| Speech and playback     | Direct synthesis and local playback                                    | `readio/speech.py`, `readio/playback.py`                               |
 
 <!-- archledger: no accepted records for this section yet -->
 
@@ -73,15 +69,11 @@ A typical render converts source with SSMDConvert, compiles and projects a plan 
 
 `Readio.inspect()` is read-only. Execution forwards synchronous stage progress; reused stages report reuse without specialist work. AudioExport exposes no progress callback, so export progress is indeterminate. Temporary workspaces are cleaned up after success or failure. Direct speech uses VoiceRender without conversion, planning, composition or export.
 
-
-
 <!-- archledger: no accepted records for this section yet -->
 
 # Deployment View
 
 Readio runs locally as a Python package, command-line program or optional stdio MCP server. Specialist packages and a chosen speech engine must be installed in the environment. Optional extras support engines, document formats, spaCy and MCP. User-selected bundle and output paths determine persistent artifacts; temporary runs use system temporary storage.
-
-
 
 <!-- archledger: no accepted records for this section yet -->
 
@@ -202,8 +194,6 @@ One public serializer defines the versioned JSON projections for plans, render r
 
 The optional MCP server is an adapter over `readio.api`, not a second orchestrator. It imports no specialist packages directly and runs over stdio after installing `readio[mcp]`. Inspection and capability tools are read-only. `speech_render` requires explicit source, profile, and output paths, inspects the request first, returns a blocked plan without mutation, and only delegates execution to `Readio.render()` when the plan is executable. Rebuild and final-output replacement remain separate explicit controls. `speech_speak` returns in-memory WAV data as base64 and does not play audio. No database, hidden project path, queue, daemon, or audiobook library is introduced.
 
-
-
 <!-- archledger: no accepted records for this section yet -->
 
 # Architecture Decisions
@@ -215,8 +205,6 @@ The implemented design uses one canonical request and planner for CLI, API and M
 # Quality Requirements
 
 Key qualities are predictable read-only inspection, explicit control of destructive operations, stable machine-readable contracts and separation of specialist ownership. Contract and boundary coverage includes `tests/test_public_serialization_contract.py`, `tests/test_dependency_boundaries.py`, `tests/test_render_workflow.py` and `tests/test_mcp_adapter.py`.
-
-
 
 ## Quality Requirements Overview
 
@@ -236,12 +224,12 @@ AudioExport does not expose a progress callback or public cancellation, limiting
 
 # Glossary
 
-| Term | Meaning |
-| --- | --- |
-| Intent | User-owned `readio.render.v3` workflow configuration. |
-| RenderProfile | VoiceRender-owned configuration of voices and roles. |
-| Bundle | SSMDConvert-owned editable `.ssmd-bundle` workspace containing specialist artifacts. |
-| Variant | Exact UtterPlan projection identifier passed to downstream stages. |
-| WorkflowPlan | Readio's read-only representation of requested work, reasons and blockers. |
+| Term          | Meaning                                                                              |
+| ------------- | ------------------------------------------------------------------------------------ |
+| Intent        | User-owned `readio.render.v3` workflow configuration.                                |
+| RenderProfile | VoiceRender-owned configuration of voices and roles.                                 |
+| Bundle        | SSMDConvert-owned editable `.ssmd-bundle` workspace containing specialist artifacts. |
+| Variant       | Exact UtterPlan projection identifier passed to downstream stages.                   |
+| WorkflowPlan  | Readio's read-only representation of requested work, reasons and blockers.           |
 
 <!-- archledger: no accepted records for this section yet -->

@@ -52,7 +52,7 @@ jobs:
             "ssmdconvert[pdf,docx]==0.2.6" \
             "utterplan[spacy]==0.6.19" \
             "renderplan==0.2.1" \
-            "voicerender==0.2.12" \
+            "voicerender==0.2.14" \
             "audiocompose==0.3.12" \
             "audioexport==0.1.8"
           python -m pip install -e ".[dev,documents,spacy]"
