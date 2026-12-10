@@ -12,12 +12,12 @@ status: accepted
 audience: null
 scopes: []
 source_refs:
-- tl:task-0027
+  - tl:task-0027
 paths:
-- pyproject.toml
-- tests/test_packaging_metadata.py
-- .github/workflows/tests.yml
-- .github/workflows/audio-e2e.yml
+  - pyproject.toml
+  - tests/test_packaging_metadata.py
+  - .github/workflows/tests.yml
+  - .github/workflows/audio-e2e.yml
 issues: []
 prs: []
 sources: []
@@ -26,6 +26,7 @@ breaking: false
 internal: false
 order: 1
 ---
+
 Raised Readio's VoiceRender dependency floor from 0.2.13 to 0.2.14.
 VoiceRender 0.2.14 contains the MiMo preflight fix for engines that expose
 only non-authoritative local request measurements. This prevents MiMo local

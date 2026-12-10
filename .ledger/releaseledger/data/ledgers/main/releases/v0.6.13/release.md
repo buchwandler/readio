@@ -15,7 +15,7 @@ superseded_by: null
 changelog_file: docs/changelog.md
 boundary_ref: null
 source_refs:
-- tl:task-0027
+  - tl:task-0027
 source_count: null
 entry_count: 1
 artifact_count: 0
