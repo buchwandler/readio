@@ -783,6 +783,7 @@ def test_preflight_rejection_uses_detail_source_and_occurrence_fields(
     error = caught.value
     assert error.stage == "preflight"
     assert error.package == "voicerender"
+    assert error.variant == setup["profile"].profile_id
     assert error.selector == f"speech 4 ({_SEGMENT_ID})"
     assert "capacity exceeded" in str(error)
     assert "max_words=150/100" in str(error)
@@ -798,6 +799,37 @@ def test_preflight_rejection_uses_detail_source_and_occurrence_fields(
     assert error.details["checks"][0]["detail"] == "capacity exceeded"
     assert error.details["checks"][0]["source"] == "fake.measure"
     assert isinstance(error.cause, RuntimeError)
+    assert "capacity exceeded" in str(error.cause)
+    assert error.__cause__ is error.cause
+    assert not any(call[0] in {"render", "compose"} for call in setup["calls"])
+
+
+def test_preflight_specialist_exception_preserves_workflow_context(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import readio.integrations.voicerender as render_adapter
+
+    class SpecialistFailure(RuntimeError):
+        code = "fake.preflight.unavailable"
+
+    setup = _install_pipeline(monkeypatch, tmp_path)
+    specialist_error = SpecialistFailure("preflight inspection failed")
+
+    def fail_preflight(*_args: Any, **_kwargs: Any) -> Any:
+        raise specialist_error
+
+    monkeypatch.setattr(render_adapter, "preflight_render_plan", fail_preflight)
+
+    with pytest.raises(WorkflowStageError, match="preflight inspection failed") as caught:
+        speech.speak_request(SpeakRequest(text="hello", engine="kokoro", target="kokoro-v1"))
+
+    error = caught.value
+    assert error.stage == "preflight"
+    assert error.package == "voicerender"
+    assert error.variant == setup["profile"].profile_id
+    assert error.details["specialist_code"] == "fake.preflight.unavailable"
+    assert error.cause is specialist_error
+    assert error.__cause__ is specialist_error
     assert not any(call[0] in {"render", "compose"} for call in setup["calls"])
 
 
