@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -706,24 +707,82 @@ def _raise_if_blocked(plan: WorkflowPlan) -> None:
     )
 
 
+def _plain_detail(value: object) -> object:
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, Path):
+        return str(value)
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, Mapping):
+        return {str(key): _plain_detail(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_plain_detail(item) for item in value]
+    return f"<{type(value).__name__}>"
+
+
+def _inspection_progress(details: Mapping[str, object]) -> tuple[int | None, int | None]:
+    pairs = (
+        ("current", "total"),
+        ("completed", "total"),
+        ("completed_units", "total_units"),
+    )
+    for current_key, total_key in pairs:
+        current = details.get(current_key)
+        total = details.get(total_key)
+        if (
+            type(current) is int
+            and type(total) is int
+            and total > 0
+            and 0 <= current <= total
+        ):
+            return current, total
+    return None, None
+
+
+def _inspection_total(details: Mapping[str, object]) -> int | None:
+    for total_key in ("total", "total_units"):
+        total = details.get(total_key)
+        if type(total) is int and total > 0:
+            return total
+    return None
+
+
 def _emit(
     callback: Callable[[WorkflowEvent], None] | None,
     stage: WorkflowStage,
     kind: str,
     step: Any,
 ) -> None:
-    if callback is not None:
-        callback(
-            WorkflowEvent(
-                stage=stage,
-                kind=kind,
-                package=step.package,
-                selector=step.selector,
-                message=step.reason,
-                details={"action": step.action, "state": step.state},
-            )
-        )
+    if callback is None:
+        return
 
+    raw_details = getattr(step, "details", {})
+    if not isinstance(raw_details, Mapping):
+        raw_details = {}
+    details = {str(key): _plain_detail(value) for key, value in raw_details.items()}
+    details.update(action=step.action, state=step.state)
+
+    current, total = _inspection_progress(raw_details)
+    if kind == "stage.started" and step.force:
+        total = _inspection_total(raw_details)
+        current = 0 if total is not None else None
+    elif kind in {"stage.reused", "stage.completed"}:
+        total = _inspection_total(raw_details)
+        current = total
+
+    callback(
+        WorkflowEvent(
+            stage=stage,
+            kind=kind,
+            package=step.package,
+            selector=step.selector,
+            current=current,
+            total=total,
+            message=step.reason,
+            details=details,
+        )
+    )
 
 def _emit_cancellable(
     callback: Callable[[WorkflowEvent], None] | None,

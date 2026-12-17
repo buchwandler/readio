@@ -542,6 +542,74 @@ def test_temporary_workspace_is_removed_when_conversion_fails(
     assert not (tmp_path / "result.mp3").exists()
 
 
+@pytest.mark.parametrize(
+    ("kind", "action", "force", "expected_current"),
+    (
+        ("stage.started", "execute", False, 3),
+        ("stage.started", "replace", True, 0),
+        ("stage.reused", "reuse", False, 10),
+        ("stage.completed", "execute", False, 10),
+    ),
+)
+def test_lifecycle_events_include_safe_inspection_details_and_progress(
+    kind: str, action: str, force: bool, expected_current: int
+) -> None:
+    from enum import Enum
+
+    class InspectionState(Enum):
+        PARTIAL = "partial"
+
+    details = {
+        "current": 3,
+        "total": 10,
+        "completed_units": 4,
+        "total_units": 12,
+        "action": "specialist action",
+        "state": "specialist state",
+        "path": Path("render-diagnostics.json"),
+        "opaque": object(),
+        "nested": {"state": InspectionState.PARTIAL},
+    }
+    step = WorkflowStep(
+        stage="render",
+        package="voicerender",
+        action=action,
+        selector="chapter-2",
+        reason="Inspection summary",
+        force=force,
+        state="partial",
+        details=details,
+    )
+    events: list[WorkflowEvent] = []
+
+    workflow._emit(events.append, "render", kind, step)
+
+    event = events[0]
+    assert (event.current, event.total) == (expected_current, 10)
+    assert event.details["action"] == action
+    assert event.details["state"] == "partial"
+    assert event.details["path"] == "render-diagnostics.json"
+    assert event.details["opaque"] == "<object>"
+    assert event.details["nested"] == {"state": "partial"}
+
+
+def test_inspection_progress_rejects_invalid_counter_pairs() -> None:
+    for details in (
+        {"current": -1, "total": 10},
+        {"current": 11, "total": 10},
+        {"current": 1, "total": 0},
+        {"current": True, "total": 10},
+        {"current": 1, "total": False},
+        {"current": "1", "total": 10},
+    ):
+        assert workflow._inspection_progress(details) == (None, None)
+
+    assert workflow._inspection_progress(
+        {"current": True, "total": 10, "completed_units": 3, "total_units": 10}
+    ) == (3, 10)
+    assert workflow._inspection_total({"total_units": 10}) == 10
+
+
 def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -564,7 +632,15 @@ def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
                 selector="all",
                 reason="fake specialist state",
                 state="complete" if stage in executed else "not_started",
-                details={},
+                details=(
+                    {
+                        "completed_units": 3,
+                        "total_units": 10,
+                        "artifact": Path("render-report.json"),
+                    }
+                    if stage == "render"
+                    else {}
+                ),
             )
             for stage in workflow._STAGE_ORDER
         )
@@ -709,6 +785,23 @@ def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
         event.package == workflow._STAGE_PACKAGES[event.stage] for event in specialist_events
     )
 
+    render_started = next(
+        event
+        for event in progress_events
+        if event.stage == "render" and event.kind == "stage.started"
+    )
+    assert (render_started.current, render_started.total) == (3, 10)
+    assert render_started.details["artifact"] == "render-report.json"
+    assert render_started.details["action"] == "execute"
+
+    render_completed = next(
+        event
+        for event in progress_events
+        if event.stage == "render" and event.kind == "stage.completed"
+    )
+    assert (render_completed.current, render_completed.total) == (10, 10)
+
+
     calls_after_execution = list(executed)
     reused_events: list[WorkflowEvent] = []
     reused = workflow.render_workflow(service, request, on_progress=reused_events.append)
@@ -718,6 +811,9 @@ def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
     assert [(event.stage, event.kind) for event in reused_events] == [
         (stage, "stage.reused") for stage in workflow._STAGE_ORDER
     ]
+
+    render_reused = next(event for event in reused_events if event.stage == "render")
+    assert (render_reused.current, render_reused.total) == (10, 10)
 
 
 @pytest.mark.parametrize("pause_timing", ["fixed", "natural", "engaging"])

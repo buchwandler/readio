@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from voicerender import RenderEvent, RenderEventKind
 
 from readio.api.types import PipelineEvent, WorkflowEvent
 from readio.errors import (
@@ -229,6 +230,38 @@ def test_normalize_workflow_progress_preserves_voicerender_occurrence_details() 
     assert "chapter_number" not in event.details
     assert "completed_count" not in event.details
     assert "total_count" not in event.details
+
+def test_normalize_workflow_progress_preserves_supported_voicerender_event() -> None:
+    seen: list[WorkflowEvent] = []
+    callback = normalize_workflow_progress("render", "voicerender", seen.append)
+    assert callback is not None
+
+    callback(
+        RenderEvent(
+            kind=RenderEventKind.SEGMENT_RENDERED,
+            engine="kokoro",
+            status="rendered",
+            chapter_id="chapter-7",
+            chapter_index=7,
+            chapter_count=13,
+            segment_number=29,
+            segment_id="segment-29",
+            completed_count=29,
+            total_count=266,
+            elapsed_seconds=123.0,
+        )
+    )
+
+    event = seen[0]
+    assert (event.current, event.total) == (29, 266)
+    assert event.elapsed_seconds == 123.0
+    assert event.details["chapter_id"] == "chapter-7"
+    assert event.details["chapter_index"] == 7
+    assert event.details["chapter_count"] == 13
+    assert event.details["segment_number"] == 29
+    assert event.details["segment_id"] == "segment-29"
+    assert "chapter_number" not in event.details
+
 
 
 @pytest.mark.parametrize(
