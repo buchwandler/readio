@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Literal, cast
 
 import voicerender  # type: ignore[import-not-found]
 
 from readio.api.types import VoiceRenderRequest
-from readio.errors import WorkflowCancelledError
+from readio.errors import ReadioStageError, WorkflowCancelledError
 from readio.workspace import WorkspaceRef
 
 EventCallback = Callable[[Any], None] | None
@@ -26,7 +26,7 @@ def render_bundle(
     *,
     on_event: EventCallback = None,
 ) -> Any:
-    return voicerender.render_bundle(
+    result = voicerender.render_bundle(
         workspace.root,
         variant=request.variant,
         chapters=request.chapters,
@@ -39,6 +39,107 @@ def render_bundle(
         fail_fast=request.fail_fast,
         emphasis_policy=_emphasis_policy(request.emphasis_policy),
         on_progress=on_event,
+    )
+    _raise_if_render_failed(result, workspace=workspace, request=request)
+    return result
+
+
+def _value(source: Any, name: str, default: Any = None) -> Any:
+    if isinstance(source, Mapping):
+        return source.get(name, default)
+    return getattr(source, name, default)
+
+
+def _diagnostic_details(source: Any) -> dict[str, object]:
+    fields = (
+        ("specialist_code", "error_code"),
+        ("specialist_error_type", "error_type"),
+        ("specialist_error_message", "error_message"),
+        ("error_engine", "error_engine"),
+        ("error_segment_number", "error_segment_number"),
+        ("error_segment_id", "error_segment_id"),
+        ("error_stage", "error_stage"),
+        ("error_root_cause_type", "error_root_cause_type"),
+        ("error_root_cause_message", "error_root_cause_message"),
+        ("render_diagnostics", "render_diagnostics"),
+    )
+    details: dict[str, object] = {}
+    for key, field in fields:
+        value = _value(source, field)
+        if value is not None:
+            details[key] = str(value) if key == "render_diagnostics" else value
+    return details
+
+
+def _render_selector(chapter: Any, segment: Any) -> str | None:
+    chapter_value = _value(chapter, "source_number")
+    if chapter_value is None:
+        chapter_value = _value(chapter, "id")
+    parts = []
+    if chapter_value is not None:
+        parts.append(f"chapter {chapter_value}")
+    if segment is not None:
+        parts.append(f"speech {segment}")
+    return ", ".join(parts) or None
+
+
+def _raise_if_render_failed(
+    result: Any,
+    *,
+    workspace: WorkspaceRef,
+    request: VoiceRenderRequest,
+) -> None:
+    exit_code = _value(result, "exit_code")
+    if exit_code is None or exit_code == 0:
+        return
+
+    kind = _value(result, "kind")
+    value = _value(result, "value")
+    selector = None
+    if kind == "book":
+        outcomes = _value(value, "outcomes", ()) or ()
+        failed = tuple(outcome for outcome in outcomes if _value(outcome, "status") == "failed")
+        primary = failed[0] if failed else value
+        details = _diagnostic_details(primary)
+        for key, field in (("failed_chapters", "failed"), ("partial_chapters", "partial_chapters")):
+            aggregate = _value(value, field)
+            if aggregate is not None:
+                details[key] = aggregate
+        if failed:
+            chapter = failed[0]
+            for key, field in (
+                ("chapter_id", "id"),
+                ("chapter_source_number", "source_number"),
+                ("chapter_status", "status"),
+                ("rendered", "rendered"),
+                ("reused", "reused"),
+                ("available_speech", "available_speech"),
+            ):
+                field_value = _value(chapter, field)
+                if field_value is not None:
+                    details[key] = field_value
+            selector = _render_selector(chapter, _value(chapter, "error_segment_number"))
+    else:
+        primary = value
+        details = _diagnostic_details(primary)
+        status = _value(primary, "status")
+        if status is not None:
+            details["status"] = status
+        selector = _render_selector(None, _value(primary, "error_segment_number"))
+
+    error_message = _value(primary, "error_message") or _value(value, "error_message")
+    if not isinstance(error_message, str) or not error_message:
+        error_message = f"VoiceRender returned a failed render result (exit code {exit_code})."
+    cause = RuntimeError(error_message)
+    raise ReadioStageError(
+        "render",
+        error_message,
+        package="voicerender",
+        workspace=workspace.root,
+        variant=request.variant,
+        selector=selector,
+        cause=cause,
+        details=details,
     )
 
 

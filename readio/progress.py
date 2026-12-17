@@ -59,8 +59,10 @@ def normalize_progress(
         handler(
             PipelineEvent(
                 stage=stage,
-                current=_int_attribute(source, "current", "completed"),
-                total=_int_attribute(source, "total"),
+                current=_int_attribute(
+                    source, "current", "completed", "completed_count", "completed_units"
+                ),
+                total=_int_attribute(source, "total", "total_count", "total_units"),
                 message=_message(source),
                 source=source,
             )
@@ -119,18 +121,29 @@ def normalize_workflow_progress(
         if not isinstance(message, str) or not message:
             message = _event_value(nested if nested is not None else outer, "phase")
 
+        error_message = _event_value(detail_source, "error_message")
+        status = _event_value(detail_source, "status")
+        if (
+            isinstance(error_message, str)
+            and error_message
+            and ("failed" in kind or status == "failed")
+        ):
+            message = error_message
+
         elapsed = _event_value(nested, "elapsed_seconds")
         if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)):
             elapsed = _event_value(outer, "elapsed_seconds")
         if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)):
             elapsed = None
 
-        current = _event_int(outer, "current", "completed", "completed_units")
+        current = _event_int(outer, "current", "completed", "completed_count", "completed_units")
         if current is None:
-            current = _event_int(nested, "current", "completed", "completed_units")
-        total = _event_int(outer, "total", "total_units")
+            current = _event_int(
+                nested, "current", "completed", "completed_count", "completed_units"
+            )
+        total = _event_int(outer, "total", "total_count", "total_units")
         if total is None:
-            total = _event_int(nested, "total", "total_units")
+            total = _event_int(nested, "total", "total_count", "total_units")
 
         details = dict(_event_details(detail_source))
         if nested is not None:
@@ -185,8 +198,10 @@ def _event_details(source: Any) -> Mapping[str, object]:
         "current",
         "completed",
         "completed_units",
+        "completed_count",
         "total",
         "total_units",
+        "total_count",
         "message",
         "phase",
         "elapsed_seconds",

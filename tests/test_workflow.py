@@ -16,7 +16,7 @@ from readio.errors import (
     WorkflowStageError,
     WorkflowStateError,
 )
-from readio.progress import normalize_workflow_progress
+from readio.progress import normalize_progress, normalize_workflow_progress
 from readio.workflow import make_workflow_plan, normalize_inspection_state, plan_workflow_step
 from readio.workspace import WorkspacePolicy
 
@@ -173,6 +173,96 @@ def test_normalize_workflow_progress_preserves_source_details() -> None:
         "number": 7,
         "chapter_number": 7,
     }
+
+
+def test_normalize_progress_uses_voicerender_count_names() -> None:
+    seen: list[PipelineEvent] = []
+    callback = normalize_progress("render", seen.append)
+    assert callback is not None
+
+    callback(SimpleNamespace(kind="segment_rendered", completed_count=28, total_count=266))
+
+    assert seen[0].current == 28
+    assert seen[0].total == 266
+
+
+def test_normalize_workflow_progress_preserves_voicerender_occurrence_details() -> None:
+    seen: list[WorkflowEvent] = []
+    callback = normalize_workflow_progress("render", "voicerender", seen.append)
+    assert callback is not None
+    callback(
+        SimpleNamespace(
+            kind="segment_rendered",
+            completed_count=28,
+            total_count=266,
+            rendered_count=28,
+            reused_count=0,
+            failed_count=0,
+            selected_count=266,
+            chapter_id="chapter-id",
+            chapter_index=1,
+            chapter_count=13,
+            segment_number=28,
+            elapsed_seconds=123.0,
+            eta_seconds=999.0,
+            eta_confidence="high",
+            message="segment rendered",
+            error_message="must not replace successful progress",
+            status="rendered",
+        )
+    )
+
+    event = seen[0]
+    assert (event.current, event.total) == (28, 266)
+    assert event.message == "segment rendered"
+    assert event.elapsed_seconds == 123.0
+    assert event.details["rendered_count"] == 28
+    assert event.details["reused_count"] == 0
+    assert event.details["failed_count"] == 0
+    assert event.details["selected_count"] == 266
+    assert event.details["chapter_id"] == "chapter-id"
+    assert event.details["chapter_index"] == 1
+    assert event.details["chapter_count"] == 13
+    assert event.details["segment_number"] == 28
+    assert event.details["eta_seconds"] == 999.0
+    assert event.details["eta_confidence"] == "high"
+    assert "chapter_number" not in event.details
+    assert "completed_count" not in event.details
+    assert "total_count" not in event.details
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    (
+        ("segment_failed", None),
+        ("chapter_finished", "failed"),
+        ("render_completed", "failed"),
+        ("book_completed", "failed"),
+    ),
+)
+def test_normalize_workflow_failure_uses_specialist_error_message(
+    kind: str, status: str | None
+) -> None:
+    seen: list[WorkflowEvent] = []
+    callback = normalize_workflow_progress("render", "voicerender", seen.append)
+    assert callback is not None
+    error_message = "Engine returned invalid rendered speech: PCM peak exceeded full scale"
+
+    callback(
+        SimpleNamespace(
+            kind=kind,
+            status=status,
+            error_message=error_message,
+            error_code="synthesis.backend_error",
+            completed_count=29,
+            total_count=266,
+        )
+    )
+
+    event = seen[0]
+    assert event.message == error_message
+    assert (event.current, event.total) == (29, 266)
+    assert event.details["error_code"] == "synthesis.backend_error"
 
 
 def test_normalize_workflow_progress_unwraps_pipeline_event_source() -> None:

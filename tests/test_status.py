@@ -100,6 +100,13 @@ def test_exact_variant_filter_and_partial_render_next_action(
             available_speech=8,
             error_code=None,
             error_message=None,
+            render_diagnostics=tmp_path / "render-diagnostics.json",
+            error_type="EngineBackendError",
+            error_stage="synthesis",
+            error_root_cause_type="RuntimeError",
+            error_root_cause_message="PCM output exceeded full scale",
+            pending_composition=True,
+            report_path=tmp_path / "voicerender-report.toml",
         ),
         SimpleNamespace(
             name="other-variant",
@@ -125,6 +132,14 @@ def test_exact_variant_filter_and_partial_render_next_action(
     assert result.variants[0].render.state == "partial"
     assert result.variants[0].render.current == 3
     assert result.variants[0].compose.state == "blocked"
+    details = result.variants[0].render.details
+    assert details["render_diagnostics"] == str(tmp_path / "render-diagnostics.json")
+    assert details["error_type"] == "EngineBackendError"
+    assert details["error_stage"] == "synthesis"
+    assert details["error_root_cause_type"] == "RuntimeError"
+    assert details["error_root_cause_message"] == "PCM output exceeded full scale"
+    assert details["pending_composition"] is True
+    assert details["report_path"] == str(tmp_path / "voicerender-report.toml")
     assert result.variants[0].export.state == "unavailable"
     assert result.next_actions[0].argv[5] == exact
 

@@ -205,6 +205,13 @@ def _variant_status(
         "available_speech",
         "error_code",
         "error_message",
+        "render_diagnostics",
+        "error_type",
+        "error_stage",
+        "error_root_cause_type",
+        "error_root_cause_message",
+        "pending_composition",
+        "report_path",
     ):
         value = _get(item, key)
         if value is not None:

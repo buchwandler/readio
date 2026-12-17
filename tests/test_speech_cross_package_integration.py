@@ -55,9 +55,9 @@ def test_id_say_as_reaches_pykokoro_as_character_name_annotations(
 
     assert item.text == "Hi, I D child."
     controls = [control for control in item.controls if control.name == "say_as"]
-    assert [(control.start, control.end, control.params["interpret_as"]) for control in controls] == [
-        (4, 7, "characters")
-    ]
+    assert [
+        (control.start, control.end, control.params["interpret_as"]) for control in controls
+    ] == [(4, 7, "characters")]
 
     # Supply deterministic POS/tag fields required by VoiceRender's Kokoro contract.
     item = replace(
@@ -97,14 +97,11 @@ def test_id_say_as_reaches_pykokoro_as_character_name_annotations(
         ("I", "I"),
         ("D", "D"),
     ]
-    character_tokens = [
-        token for token in prepared.alignment_tokens if token.text in {"I", "D"}
-    ]
+    character_tokens = [token for token in prepared.alignment_tokens if token.text in {"I", "D"}]
     assert [(token.text, token.phonemes) for token in character_tokens] == [
         ("I", "ˈI"),
         ("D", "dˈi"),
     ]
-
 
 
 def test_speak_request_composes_rendered_audio_in_memory(
@@ -169,7 +166,9 @@ def test_speak_request_composes_rendered_audio_in_memory(
     assert result.audio.sample_rate == 24000
     assert result.audio.frames > 0
     assert len(preflight_plans) == len(rendered_plans) == len(composed_plans) == 1
-    controls = [control for control in composed_plans[0].speech[0].controls if control.name == "say_as"]
-    assert [(control.start, control.end, control.params["interpret_as"]) for control in controls] == [
-        (4, 7, "characters")
+    controls = [
+        control for control in composed_plans[0].speech[0].controls if control.name == "say_as"
     ]
+    assert [
+        (control.start, control.end, control.params["interpret_as"]) for control in controls
+    ] == [(4, 7, "characters")]

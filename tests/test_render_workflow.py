@@ -23,6 +23,7 @@ from readio.errors import (
     WorkflowCancelledError,
     WorkflowResolutionError,
     WorkflowStageError,
+    WorkflowStateError,
 )
 from readio.workspace import PreparationOptions, WorkspacePolicy, WorkspaceRef
 
@@ -290,6 +291,96 @@ def test_non_cancellation_voice_render_callback_error_is_not_unwrapped(
     assert caught.value.__cause__.__cause__ is callback_error
     assert not request.output.exists()
     assert workspace_paths and not workspace_paths[0].parent.exists()
+
+
+def test_returned_voicerender_failure_is_not_masked_by_post_stage_inspection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import voicerender
+
+    from readio.pipeline import render as render_stage
+
+    bundle = tmp_path / "source.ssmd-bundle"
+    bundle.mkdir()
+    request = _request(tmp_path, bundle=bundle, output=tmp_path / "result.mp3")
+    policy = WorkspacePolicy(
+        mode="persistent",
+        root=bundle,
+        source_is_bundle=False,
+        newly_created=False,
+        cleanup=False,
+    )
+    resolved = workflow._ResolvedRender(
+        source=request.source.resolve(),
+        profile=request.profile.resolve(),
+        policy=policy,
+        source_kind="document",
+        format="mp3",
+        output=request.output,
+        expected_extension=".mp3",
+        warnings=(),
+    )
+    monkeypatch.setattr(workflow, "_resolve", lambda _request: resolved)
+    outcome = SimpleNamespace(
+        status="failed",
+        error_code="synthesis.backend_error",
+        error_type="EngineBackendError",
+        error_message="Engine returned invalid rendered speech: PCM peak exceeded full scale",
+        error_engine="kokoro",
+        error_segment_number=29,
+        id="chapter-5",
+        source_number=5,
+    )
+    book = SimpleNamespace(outcomes=(outcome,), failed=1, partial_chapters=0, exit_code=1)
+    result = voicerender.BundleRenderResult(kind="book", value=book)
+    monkeypatch.setattr(voicerender, "render_bundle", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(
+        workflow,
+        "resolve_workspace",
+        lambda root: WorkspaceRef(root=root, kind="document"),
+    )
+    inspections: list[None] = []
+
+    def inspect(*_args: object) -> SimpleNamespace:
+        inspections.append(None)
+        steps = tuple(
+            SimpleNamespace(
+                stage=stage,
+                package=workflow._STAGE_PACKAGES[stage],
+                action="execute" if stage == "render" else "reuse",
+                selector="all",
+                force=False,
+                state="not_started" if stage == "render" else "complete",
+                reason_code="fake specialist state",
+                details={},
+            )
+            for stage in workflow._STAGE_ORDER
+        )
+        return SimpleNamespace(steps=steps, variant="narration--profile")
+
+    monkeypatch.setattr(workflow, "_inspect_with_policy", inspect)
+
+    class PipelineBackedService:
+        def render(
+            self,
+            workspace: WorkspaceRef,
+            render_request: object,
+            **kwargs: object,
+        ) -> object:
+            return render_stage(
+                workspace,
+                render_request,
+                on_event=kwargs.get("on_progress"),
+            )
+
+    with pytest.raises(WorkflowStageError) as caught:
+        workflow.render_workflow(PipelineBackedService(), request)
+
+    assert not isinstance(caught.value, WorkflowStateError)
+    assert caught.value.code == "stage_failed"
+    assert caught.value.selector == "chapter 5, speech 29"
+    assert caught.value.details["specialist_code"] == "synthesis.backend_error"
+    assert len(inspections) == 6
 
 
 def test_inspect_and_render_dry_run_use_temporary_policy_without_writes(
