@@ -1,0 +1,653 @@
+ docs/api.md                                    |   4 +-
+ readio/integrations/voicerender.py             | 107 ++++++++++++++++++++++++-
+ readio/progress.py                             |  27 +++++--
+ readio/status.py                               |   7 ++
+ tests/test_native_voicerender_dispatch.py      |  88 ++++++++++++++++++++
+ tests/test_render_workflow.py                  |  91 +++++++++++++++++++++
+ tests/test_speech_cross_package_integration.py |  19 +++--
+ tests/test_status.py                           |  15 ++++
+ tests/test_workflow.py                         |  92 ++++++++++++++++++++-
+ 9 files changed, 428 insertions(+), 22 deletions(-)
+
+diff --git a/docs/api.md b/docs/api.md
+index 9124f61..b43e678 100644
+--- a/docs/api.md
++++ b/docs/api.md
+@@ -162,7 +162,7 @@ print(result.output, result.workspace_mode, result.variant)
+
+ The returned `WorkflowPlan` contains the source, workspace mode/path, selected variant and output, planned steps, and warnings. `RenderResult` reports the final output, workspace mode, exact variant, executed/reused workflow stages, and warnings. Normalized `WorkflowEvent` progress is available through the `on_progress` callback.
+
+-`on_progress` callbacks run synchronously. An executed stage emits `stage.started`, zero or more normalized specialist events, then `stage.completed`. A reused stage emits only `stage.reused` and does not call its specialist operation. Progress events preserve specialist `current` and `total` counters, `kind`, and `elapsed_seconds` when supplied. Additional data is available in `WorkflowEvent.details`; chapter identifiers are normalized to `chapter_id`, `chapter_number`, and `chapter_title` when the event is clearly chapter-scoped. Generic counters are not chapter numbers.
++`on_progress` callbacks run synchronously. An executed stage emits `stage.started`, zero or more normalized specialist events, then `stage.completed`. A reused stage emits only `stage.reused` and does not call its specialist operation. Progress events preserve specialist `current` and `total` counters, `kind`, and `elapsed_seconds` when supplied. VoiceRender `completed_count` and `total_count` map to Readio `current` and `total`. Occurrence identifiers, related counts, and `eta_seconds` / `eta_confidence` remain in `WorkflowEvent.details`; ETA is not promoted to a stable Readio event field. A non-empty VoiceRender `error_message` becomes the event message for failure events, not successful progress events. Additional data is available in `WorkflowEvent.details`; chapter identifiers are normalized to `chapter_id`, `chapter_number`, and `chapter_title` when the event is clearly chapter-scoped. Generic counters are not chapter numbers.
+
+ Readio does not synthesize workflow timing or ETA. AudioExport's public `export_bundle` API has no progress callback, so export has no intermediate counters or current-stage ETA. Consumers may still track their own total wall-clock time around `render()`.
+
+@@ -295,7 +295,7 @@ Readio's public API follows additive minor-version compatibility: new public typ
+
+ `Readio.inspect(RenderRequest)` returns the canonical `WorkflowPlan`; `Readio.render(request, dry_run=True)` presents that same plan. The stable JSON envelope is `readio.workflow-plan.v1`. Each step provides an action, a Readio-owned `reason_code`, blockers, and logical input/output artifact references. `WorkflowPlan.executable` is false if any step is blocked. Human-readable reasons and `WorkflowStep.details` are diagnostic context, not fields to parse for decisions. Stale or forced replacement remains blocked unless the request explicitly authorizes rebuilding and the specialist reports replacement as safe. Replacing an existing final output is a separate `replace_output=True` authorization.
+
+-`describe_error()` projects expected `ReadioError` instances into `ErrorInfo`, serialized as `readio.error-info.v1`. Stable codes include `invalid_request`, `catalog_operation_failed`, `unsafe_workflow_state`, `workflow_replan_failed`, `output_exists`, `stage_failed`, and `cancellation_requested`. Specialist codes, when useful, remain nested diagnostic details and do not become Readio error codes. The same `serialize_public()` layer selects versioned projections including `readio.workflow-plan.v1`, `readio.render-result.v1`, `readio.error-info.v1`, `readio.capabilities.v1`, `readio.source-capabilities.v1`, `readio.synthesis-capabilities.v1`, `readio.export-capabilities.v1`, and `readio.speak-result.v1`. `readio.render.v3` identifies the intent format; it is separate from these response schemas.
++`describe_error()` projects expected `ReadioError` instances into `ErrorInfo`, serialized as `readio.error-info.v1`. Stable codes include `invalid_request`, `catalog_operation_failed`, `unsafe_workflow_state`, `workflow_replan_failed`, `output_exists`, `stage_failed`, and `cancellation_requested`. Returned specialist execution failures are normalized as `stage_failed`; `unsafe_workflow_state` is reserved for unsafe or inconsistent inspected state when no direct specialist failure has already been reported. Specialist codes remain nested diagnostic details and do not become Readio error codes. The same `serialize_public()` layer selects versioned projections including `readio.workflow-plan.v1`, `readio.render-result.v1`, `readio.error-info.v1`, `readio.capabilities.v1`, `readio.source-capabilities.v1`, `readio.synthesis-capabilities.v1`, `readio.export-capabilities.v1`, and `readio.speak-result.v1`. `readio.render.v3` identifies the intent format; it is separate from these response schemas.
+
+ The read-only capability methods are `Readio.capabilities()`, `Readio.source_capabilities(path)`, `Readio.synthesis_capabilities()`, and `Readio.export_capabilities()`. They normalize current availability and do not create workspaces, provision dependencies, or download models. `Readio.source_capabilities(path)` describes one concrete source instead of claiming a global source-format catalog.
+
+diff --git a/readio/integrations/voicerender.py b/readio/integrations/voicerender.py
+index ddcd6fc..86897d5 100644
+--- a/readio/integrations/voicerender.py
++++ b/readio/integrations/voicerender.py
+@@ -2,13 +2,13 @@
+
+ from __future__ import annotations
+
+-from collections.abc import Callable
++from collections.abc import Callable, Mapping
+ from typing import Any, Literal, cast
+
+ import voicerender  # type: ignore[import-not-found]
+
+ from readio.api.types import VoiceRenderRequest
+-from readio.errors import WorkflowCancelledError
++from readio.errors import ReadioStageError, WorkflowCancelledError
+ from readio.workspace import WorkspaceRef
+
+ EventCallback = Callable[[Any], None] | None
+@@ -26,7 +26,7 @@ def render_bundle(
+     *,
+     on_event: EventCallback = None,
+ ) -> Any:
+-    return voicerender.render_bundle(
++    result = voicerender.render_bundle(
+         workspace.root,
+         variant=request.variant,
+         chapters=request.chapters,
+@@ -40,6 +40,107 @@ def render_bundle(
+         emphasis_policy=_emphasis_policy(request.emphasis_policy),
+         on_progress=on_event,
+     )
++    _raise_if_render_failed(result, workspace=workspace, request=request)
++    return result
++
++
++def _value(source: Any, name: str, default: Any = None) -> Any:
++    if isinstance(source, Mapping):
++        return source.get(name, default)
++    return getattr(source, name, default)
++
++
++def _diagnostic_details(source: Any) -> dict[str, object]:
++    fields = (
++        ("specialist_code", "error_code"),
++        ("specialist_error_type", "error_type"),
++        ("specialist_error_message", "error_message"),
++        ("error_engine", "error_engine"),
++        ("error_segment_number", "error_segment_number"),
++        ("error_segment_id", "error_segment_id"),
++        ("error_stage", "error_stage"),
++        ("error_root_cause_type", "error_root_cause_type"),
++        ("error_root_cause_message", "error_root_cause_message"),
++        ("render_diagnostics", "render_diagnostics"),
++    )
++    details: dict[str, object] = {}
++    for key, field in fields:
++        value = _value(source, field)
++        if value is not None:
++            details[key] = str(value) if key == "render_diagnostics" else value
++    return details
++
++
++def _render_selector(chapter: Any, segment: Any) -> str | None:
++    chapter_value = _value(chapter, "source_number")
++    if chapter_value is None:
++        chapter_value = _value(chapter, "id")
++    parts = []
++    if chapter_value is not None:
++        parts.append(f"chapter {chapter_value}")
++    if segment is not None:
++        parts.append(f"speech {segment}")
++    return ", ".join(parts) or None
++
++
++def _raise_if_render_failed(
++    result: Any,
++    *,
++    workspace: WorkspaceRef,
++    request: VoiceRenderRequest,
++) -> None:
++    exit_code = _value(result, "exit_code")
++    if exit_code is None or exit_code == 0:
++        return
++
++    kind = _value(result, "kind")
++    value = _value(result, "value")
++    selector = None
++    if kind == "book":
++        outcomes = _value(value, "outcomes", ()) or ()
++        failed = tuple(outcome for outcome in outcomes if _value(outcome, "status") == "failed")
++        primary = failed[0] if failed else value
++        details = _diagnostic_details(primary)
++        for key, field in (("failed_chapters", "failed"), ("partial_chapters", "partial_chapters")):
++            aggregate = _value(value, field)
++            if aggregate is not None:
++                details[key] = aggregate
++        if failed:
++            chapter = failed[0]
++            for key, field in (
++                ("chapter_id", "id"),
++                ("chapter_source_number", "source_number"),
++                ("chapter_status", "status"),
++                ("rendered", "rendered"),
++                ("reused", "reused"),
++                ("available_speech", "available_speech"),
++            ):
++                field_value = _value(chapter, field)
++                if field_value is not None:
++                    details[key] = field_value
++            selector = _render_selector(chapter, _value(chapter, "error_segment_number"))
++    else:
++        primary = value
++        details = _diagnostic_details(primary)
++        status = _value(primary, "status")
++        if status is not None:
++            details["status"] = status
++        selector = _render_selector(None, _value(primary, "error_segment_number"))
++
++    error_message = _value(primary, "error_message") or _value(value, "error_message")
++    if not isinstance(error_message, str) or not error_message:
++        error_message = f"VoiceRender returned a failed render result (exit code {exit_code})."
++    cause = RuntimeError(error_message)
++    raise ReadioStageError(
++        "render",
++        error_message,
++        package="voicerender",
++        workspace=workspace.root,
++        variant=request.variant,
++        selector=selector,
++        cause=cause,
++        details=details,
++    )
+
+
+ def inspect_bundle_render(
+diff --git a/readio/progress.py b/readio/progress.py
+index e4c4c0d..4da4b8a 100644
+--- a/readio/progress.py
++++ b/readio/progress.py
+@@ -59,8 +59,10 @@ def normalize_progress(
+         handler(
+             PipelineEvent(
+                 stage=stage,
+-                current=_int_attribute(source, "current", "completed"),
+-                total=_int_attribute(source, "total"),
++                current=_int_attribute(
++                    source, "current", "completed", "completed_count", "completed_units"
++                ),
++                total=_int_attribute(source, "total", "total_count", "total_units"),
+                 message=_message(source),
+                 source=source,
+             )
+@@ -119,18 +121,29 @@ def normalize_workflow_progress(
+         if not isinstance(message, str) or not message:
+             message = _event_value(nested if nested is not None else outer, "phase")
+
++        error_message = _event_value(detail_source, "error_message")
++        status = _event_value(detail_source, "status")
++        if (
++            isinstance(error_message, str)
++            and error_message
++            and ("failed" in kind or status == "failed")
++        ):
++            message = error_message
++
+         elapsed = _event_value(nested, "elapsed_seconds")
+         if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)):
+             elapsed = _event_value(outer, "elapsed_seconds")
+         if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)):
+             elapsed = None
+
+-        current = _event_int(outer, "current", "completed", "completed_units")
++        current = _event_int(outer, "current", "completed", "completed_count", "completed_units")
+         if current is None:
+-            current = _event_int(nested, "current", "completed", "completed_units")
+-        total = _event_int(outer, "total", "total_units")
++            current = _event_int(
++                nested, "current", "completed", "completed_count", "completed_units"
++            )
++        total = _event_int(outer, "total", "total_count", "total_units")
+         if total is None:
+-            total = _event_int(nested, "total", "total_units")
++            total = _event_int(nested, "total", "total_count", "total_units")
+
+         details = dict(_event_details(detail_source))
+         if nested is not None:
+@@ -185,8 +198,10 @@ def _event_details(source: Any) -> Mapping[str, object]:
+         "current",
+         "completed",
+         "completed_units",
++        "completed_count",
+         "total",
+         "total_units",
++        "total_count",
+         "message",
+         "phase",
+         "elapsed_seconds",
+diff --git a/readio/status.py b/readio/status.py
+index a882d87..b961fb8 100644
+--- a/readio/status.py
++++ b/readio/status.py
+@@ -205,6 +205,13 @@ def _variant_status(
+         "available_speech",
+         "error_code",
+         "error_message",
++        "render_diagnostics",
++        "error_type",
++        "error_stage",
++        "error_root_cause_type",
++        "error_root_cause_message",
++        "pending_composition",
++        "report_path",
+     ):
+         value = _get(item, key)
+         if value is not None:
+diff --git a/tests/test_native_voicerender_dispatch.py b/tests/test_native_voicerender_dispatch.py
+index 9049293..16a4af2 100644
+--- a/tests/test_native_voicerender_dispatch.py
++++ b/tests/test_native_voicerender_dispatch.py
+@@ -8,6 +8,7 @@ import pytest
+ import voicerender
+
+ from readio.api.types import VoiceRenderRequest
++from readio.errors import WorkflowStageError
+ from readio.pipeline import render
+ from readio.workspace import WorkspaceRef
+
+@@ -65,3 +66,90 @@ def test_render_forwards_bundle_options_for_both_kinds(
+     assert normalized[0].current == 2
+     assert normalized[0].total == 5
+     assert normalized[0].source is event
++
++
++def test_render_raises_for_failed_book_bundle_result(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    workspace = _workspace(tmp_path, "book")
++    error_message = (
++        "Engine returned invalid rendered speech:\n"
++        "audio exceeds PCM full-scale range [-1, 1] (peak=1.074020)"
++    )
++    outcome = SimpleNamespace(
++        status="failed",
++        error_code="synthesis.backend_error",
++        error_type="EngineBackendError",
++        error_message=error_message,
++        error_engine="kokoro",
++        error_segment_number=29,
++        error_segment_id="segment-29",
++        error_stage="synthesis",
++        error_root_cause_type="EngineBackendError",
++        error_root_cause_message="PCM output exceeded full scale",
++        render_diagnostics=tmp_path / "render-diagnostics.json",
++        id="chapter-id",
++        source_number=5,
++        rendered=28,
++        reused=0,
++        available_speech=266,
++    )
++    book = SimpleNamespace(
++        outcomes=(outcome,),
++        failed=1,
++        partial_chapters=0,
++        exit_code=1,
++    )
++    result = voicerender.BundleRenderResult(kind="book", value=book)
++    monkeypatch.setattr(voicerender, "render_bundle", lambda *_args, **_kwargs: result)
++    request = VoiceRenderRequest(variant="narration--exact-hash")
++
++    with pytest.raises(WorkflowStageError) as caught:
++        render(workspace, request)
++
++    error = caught.value
++    assert error.code == "stage_failed"
++    assert error.stage == "render"
++    assert error.package == "voicerender"
++    assert error.selector == "chapter 5, speech 29"
++    assert error.details["specialist_code"] == "synthesis.backend_error"
++    assert error.details["specialist_error_type"] == "EngineBackendError"
++    assert error.details["error_engine"] == "kokoro"
++    assert error.details["error_segment_number"] == 29
++    assert error.details["render_diagnostics"] == str(tmp_path / "render-diagnostics.json")
++    assert error.details["failed_chapters"] == 1
++    assert str(error.cause) == error_message
++
++
++def test_render_raises_for_failed_document_bundle_result(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    workspace = _workspace(tmp_path, "document")
++    document = SimpleNamespace(
++        status="failed",
++        error_code="synthesis.backend_error",
++        error_type="EngineBackendError",
++        error_message="Engine returned invalid rendered speech: PCM peak exceeded full scale",
++        error_engine="kokoro",
++        error_segment_number=29,
++        error_segment_id="segment-29",
++        error_stage="synthesis",
++        error_root_cause_type="EngineBackendError",
++        error_root_cause_message="PCM output exceeded full scale",
++        render_diagnostics=tmp_path / "render-diagnostics.json",
++        exit_code=1,
++    )
++    result = voicerender.BundleRenderResult(kind="document", value=document)
++    monkeypatch.setattr(voicerender, "render_bundle", lambda *_args, **_kwargs: result)
++
++    with pytest.raises(WorkflowStageError) as caught:
++        render(workspace, VoiceRenderRequest(variant="narration--exact-hash"))
++
++    error = caught.value
++    assert error.code == "stage_failed"
++    assert error.stage == "render"
++    assert error.package == "voicerender"
++    assert error.selector == "speech 29"
++    assert error.details["status"] == "failed"
++    assert error.details["specialist_code"] == "synthesis.backend_error"
++    assert error.details["error_root_cause_type"] == "EngineBackendError"
+diff --git a/tests/test_render_workflow.py b/tests/test_render_workflow.py
+index dac140b..2efa209 100644
+--- a/tests/test_render_workflow.py
++++ b/tests/test_render_workflow.py
+@@ -23,6 +23,7 @@ from readio.errors import (
+     WorkflowCancelledError,
+     WorkflowResolutionError,
+     WorkflowStageError,
++    WorkflowStateError,
+ )
+ from readio.workspace import PreparationOptions, WorkspacePolicy, WorkspaceRef
+
+@@ -292,6 +293,96 @@ def test_non_cancellation_voice_render_callback_error_is_not_unwrapped(
+     assert workspace_paths and not workspace_paths[0].parent.exists()
+
+
++def test_returned_voicerender_failure_is_not_masked_by_post_stage_inspection(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    import voicerender
++
++    from readio.pipeline import render as render_stage
++
++    bundle = tmp_path / "source.ssmd-bundle"
++    bundle.mkdir()
++    request = _request(tmp_path, bundle=bundle, output=tmp_path / "result.mp3")
++    policy = WorkspacePolicy(
++        mode="persistent",
++        root=bundle,
++        source_is_bundle=False,
++        newly_created=False,
++        cleanup=False,
++    )
++    resolved = workflow._ResolvedRender(
++        source=request.source.resolve(),
++        profile=request.profile.resolve(),
++        policy=policy,
++        source_kind="document",
++        format="mp3",
++        output=request.output,
++        expected_extension=".mp3",
++        warnings=(),
++    )
++    monkeypatch.setattr(workflow, "_resolve", lambda _request: resolved)
++    outcome = SimpleNamespace(
++        status="failed",
++        error_code="synthesis.backend_error",
++        error_type="EngineBackendError",
++        error_message="Engine returned invalid rendered speech: PCM peak exceeded full scale",
++        error_engine="kokoro",
++        error_segment_number=29,
++        id="chapter-5",
++        source_number=5,
++    )
++    book = SimpleNamespace(outcomes=(outcome,), failed=1, partial_chapters=0, exit_code=1)
++    result = voicerender.BundleRenderResult(kind="book", value=book)
++    monkeypatch.setattr(voicerender, "render_bundle", lambda *_args, **_kwargs: result)
++    monkeypatch.setattr(
++        workflow,
++        "resolve_workspace",
++        lambda root: WorkspaceRef(root=root, kind="document"),
++    )
++    inspections: list[None] = []
++
++    def inspect(*_args: object) -> SimpleNamespace:
++        inspections.append(None)
++        steps = tuple(
++            SimpleNamespace(
++                stage=stage,
++                package=workflow._STAGE_PACKAGES[stage],
++                action="execute" if stage == "render" else "reuse",
++                selector="all",
++                force=False,
++                state="not_started" if stage == "render" else "complete",
++                reason_code="fake specialist state",
++                details={},
++            )
++            for stage in workflow._STAGE_ORDER
++        )
++        return SimpleNamespace(steps=steps, variant="narration--profile")
++
++    monkeypatch.setattr(workflow, "_inspect_with_policy", inspect)
++
++    class PipelineBackedService:
++        def render(
++            self,
++            workspace: WorkspaceRef,
++            render_request: object,
++            **kwargs: object,
++        ) -> object:
++            return render_stage(
++                workspace,
++                render_request,
++                on_event=kwargs.get("on_progress"),
++            )
++
++    with pytest.raises(WorkflowStageError) as caught:
++        workflow.render_workflow(PipelineBackedService(), request)
++
++    assert not isinstance(caught.value, WorkflowStateError)
++    assert caught.value.code == "stage_failed"
++    assert caught.value.selector == "chapter 5, speech 29"
++    assert caught.value.details["specialist_code"] == "synthesis.backend_error"
++    assert len(inspections) == 6
++
++
+ def test_inspect_and_render_dry_run_use_temporary_policy_without_writes(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+ ) -> None:
+diff --git a/tests/test_speech_cross_package_integration.py b/tests/test_speech_cross_package_integration.py
+index 450da17..1cbaab8 100644
+--- a/tests/test_speech_cross_package_integration.py
++++ b/tests/test_speech_cross_package_integration.py
+@@ -55,9 +55,9 @@ def test_id_say_as_reaches_pykokoro_as_character_name_annotations(
+
+     assert item.text == "Hi, I D child."
+     controls = [control for control in item.controls if control.name == "say_as"]
+-    assert [(control.start, control.end, control.params["interpret_as"]) for control in controls] == [
+-        (4, 7, "characters")
+-    ]
++    assert [
++        (control.start, control.end, control.params["interpret_as"]) for control in controls
++    ] == [(4, 7, "characters")]
+
+     # Supply deterministic POS/tag fields required by VoiceRender's Kokoro contract.
+     item = replace(
+@@ -97,16 +97,13 @@ def test_id_say_as_reaches_pykokoro_as_character_name_annotations(
+         ("I", "I"),
+         ("D", "D"),
+     ]
+-    character_tokens = [
+-        token for token in prepared.alignment_tokens if token.text in {"I", "D"}
+-    ]
++    character_tokens = [token for token in prepared.alignment_tokens if token.text in {"I", "D"}]
+     assert [(token.text, token.phonemes) for token in character_tokens] == [
+         ("I", "ˈI"),
+         ("D", "dˈi"),
+     ]
+
+
+-
+ def test_speak_request_composes_rendered_audio_in_memory(
+     tmp_path: Path,
+     monkeypatch: pytest.MonkeyPatch,
+@@ -169,7 +166,9 @@ def test_speak_request_composes_rendered_audio_in_memory(
+     assert result.audio.sample_rate == 24000
+     assert result.audio.frames > 0
+     assert len(preflight_plans) == len(rendered_plans) == len(composed_plans) == 1
+-    controls = [control for control in composed_plans[0].speech[0].controls if control.name == "say_as"]
+-    assert [(control.start, control.end, control.params["interpret_as"]) for control in controls] == [
+-        (4, 7, "characters")
++    controls = [
++        control for control in composed_plans[0].speech[0].controls if control.name == "say_as"
+     ]
++    assert [
++        (control.start, control.end, control.params["interpret_as"]) for control in controls
++    ] == [(4, 7, "characters")]
+diff --git a/tests/test_status.py b/tests/test_status.py
+index 5759f26..d038946 100644
+--- a/tests/test_status.py
++++ b/tests/test_status.py
+@@ -100,6 +100,13 @@ def test_exact_variant_filter_and_partial_render_next_action(
+             available_speech=8,
+             error_code=None,
+             error_message=None,
++            render_diagnostics=tmp_path / "render-diagnostics.json",
++            error_type="EngineBackendError",
++            error_stage="synthesis",
++            error_root_cause_type="RuntimeError",
++            error_root_cause_message="PCM output exceeded full scale",
++            pending_composition=True,
++            report_path=tmp_path / "voicerender-report.toml",
+         ),
+         SimpleNamespace(
+             name="other-variant",
+@@ -125,6 +132,14 @@ def test_exact_variant_filter_and_partial_render_next_action(
+     assert result.variants[0].render.state == "partial"
+     assert result.variants[0].render.current == 3
+     assert result.variants[0].compose.state == "blocked"
++    details = result.variants[0].render.details
++    assert details["render_diagnostics"] == str(tmp_path / "render-diagnostics.json")
++    assert details["error_type"] == "EngineBackendError"
++    assert details["error_stage"] == "synthesis"
++    assert details["error_root_cause_type"] == "RuntimeError"
++    assert details["error_root_cause_message"] == "PCM output exceeded full scale"
++    assert details["pending_composition"] is True
++    assert details["report_path"] == str(tmp_path / "voicerender-report.toml")
+     assert result.variants[0].export.state == "unavailable"
+     assert result.next_actions[0].argv[5] == exact
+
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+index 38d388e..1cc1caf 100644
+--- a/tests/test_workflow.py
++++ b/tests/test_workflow.py
+@@ -16,7 +16,7 @@ from readio.errors import (
+     WorkflowStageError,
+     WorkflowStateError,
+ )
+-from readio.progress import normalize_workflow_progress
++from readio.progress import normalize_progress, normalize_workflow_progress
+ from readio.workflow import make_workflow_plan, normalize_inspection_state, plan_workflow_step
+ from readio.workspace import WorkspacePolicy
+
+@@ -175,6 +175,96 @@ def test_normalize_workflow_progress_preserves_source_details() -> None:
+     }
+
+
++def test_normalize_progress_uses_voicerender_count_names() -> None:
++    seen: list[PipelineEvent] = []
++    callback = normalize_progress("render", seen.append)
++    assert callback is not None
++
++    callback(SimpleNamespace(kind="segment_rendered", completed_count=28, total_count=266))
++
++    assert seen[0].current == 28
++    assert seen[0].total == 266
++
++
++def test_normalize_workflow_progress_preserves_voicerender_occurrence_details() -> None:
++    seen: list[WorkflowEvent] = []
++    callback = normalize_workflow_progress("render", "voicerender", seen.append)
++    assert callback is not None
++    callback(
++        SimpleNamespace(
++            kind="segment_rendered",
++            completed_count=28,
++            total_count=266,
++            rendered_count=28,
++            reused_count=0,
++            failed_count=0,
++            selected_count=266,
++            chapter_id="chapter-id",
++            chapter_index=1,
++            chapter_count=13,
++            segment_number=28,
++            elapsed_seconds=123.0,
++            eta_seconds=999.0,
++            eta_confidence="high",
++            message="segment rendered",
++            error_message="must not replace successful progress",
++            status="rendered",
++        )
++    )
++
++    event = seen[0]
++    assert (event.current, event.total) == (28, 266)
++    assert event.message == "segment rendered"
++    assert event.elapsed_seconds == 123.0
++    assert event.details["rendered_count"] == 28
++    assert event.details["reused_count"] == 0
++    assert event.details["failed_count"] == 0
++    assert event.details["selected_count"] == 266
++    assert event.details["chapter_id"] == "chapter-id"
++    assert event.details["chapter_index"] == 1
++    assert event.details["chapter_count"] == 13
++    assert event.details["segment_number"] == 28
++    assert event.details["eta_seconds"] == 999.0
++    assert event.details["eta_confidence"] == "high"
++    assert "chapter_number" not in event.details
++    assert "completed_count" not in event.details
++    assert "total_count" not in event.details
++
++
++@pytest.mark.parametrize(
++    ("kind", "status"),
++    (
++        ("segment_failed", None),
++        ("chapter_finished", "failed"),
++        ("render_completed", "failed"),
++        ("book_completed", "failed"),
++    ),
++)
++def test_normalize_workflow_failure_uses_specialist_error_message(
++    kind: str, status: str | None
++) -> None:
++    seen: list[WorkflowEvent] = []
++    callback = normalize_workflow_progress("render", "voicerender", seen.append)
++    assert callback is not None
++    error_message = "Engine returned invalid rendered speech: PCM peak exceeded full scale"
++
++    callback(
++        SimpleNamespace(
++            kind=kind,
++            status=status,
++            error_message=error_message,
++            error_code="synthesis.backend_error",
++            completed_count=29,
++            total_count=266,
++        )
++    )
++
++    event = seen[0]
++    assert event.message == error_message
++    assert (event.current, event.total) == (29, 266)
++    assert event.details["error_code"] == "synthesis.backend_error"
++
++
+ def test_normalize_workflow_progress_unwraps_pipeline_event_source() -> None:
+     raw_event = SimpleNamespace(
+         kind="speech.completed",

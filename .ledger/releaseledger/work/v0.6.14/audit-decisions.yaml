@@ -1,0 +1,35 @@
+rows:
+  - sha: 881cefbc3af791bfad24021c14c7c2376266aedf
+    inspected: true
+    inspected_paths:
+      - .github/workflows/audio-e2e.yml
+      - .github/workflows/tests.yml
+      - pyproject.toml
+      - tests/test_packaging_metadata.py
+      - tests/test_speech.py
+      - tests/test_speech_cross_package_integration.py
+      - uv.lock
+    observed_behavior: "Raises VoiceRender and AudioCompose minimum versions and adds cross-package speech integration tests"
+    public_impact: public
+    decision: accepted
+    target_entry_id: null
+    notes: ""
+    stale: false
+  - sha: ba63229232085d3cac35fb8401543813dbf26d80
+    inspected: true
+    inspected_paths:
+      - docs/api.md
+      - readio/integrations/voicerender.py
+      - readio/progress.py
+      - readio/status.py
+      - tests/test_native_voicerender_dispatch.py
+      - tests/test_render_workflow.py
+      - tests/test_speech_cross_package_integration.py
+      - tests/test_status.py
+      - tests/test_workflow.py
+    observed_behavior: "Reports VoiceRender failures with diagnostics and normalizes specialist progress counts and failure messages"
+    public_impact: public
+    decision: accepted
+    target_entry_id: null
+    notes: ""
+    stale: false

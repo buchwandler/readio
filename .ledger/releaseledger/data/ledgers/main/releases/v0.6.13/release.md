@@ -3,12 +3,12 @@ schema_version: 2
 object_type: release
 versioning:
   schema_version: 1
-  revision: 2
+  revision: 3
 version: v0.6.13
-status: planned
+status: released
 history_state: curated
 title: Readio v0.6.13
-released_at: null
+released_at: "2026-12-10"
 previous_version: v0.6.12
 cancel_reason: null
 superseded_by: null

@@ -1,0 +1,52 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: v0.6.14
+git_base_ref: 68127e51daea404cc175bade2bcfc4e92729ead7
+git_base_sha: 68127e51daea404cc175bade2bcfc4e92729ead7
+git_head_ref: ba63229232085d3cac35fb8401543813dbf26d80
+git_head_sha: ba63229232085d3cac35fb8401543813dbf26d80
+git_object_format: sha1
+include_merges: nontrivial
+entries:
+  - kind: changed
+    summary: Changed minimum VoiceRender and AudioCompose versions to 0.2.15 and 0.3.13
+    status: accepted
+    source_refs:
+      - git:881cefbc3af791bfad24021c14c7c2376266aedf
+    paths:
+      - .github/workflows/audio-e2e.yml
+      - .github/workflows/tests.yml
+      - pyproject.toml
+      - tests/test_packaging_metadata.py
+      - tests/test_speech.py
+      - tests/test_speech_cross_package_integration.py
+      - uv.lock
+    sources:
+      - git:881cefbc3af791bfad24021c14c7c2376266aedf
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"
+  - kind: fixed
+    summary: Fixed VoiceRender failure reporting and progress event normalization
+    status: accepted
+    source_refs:
+      - git:ba63229232085d3cac35fb8401543813dbf26d80
+    paths:
+      - docs/api.md
+      - readio/integrations/voicerender.py
+      - readio/progress.py
+      - readio/status.py
+      - tests/test_native_voicerender_dispatch.py
+      - tests/test_render_workflow.py
+      - tests/test_speech_cross_package_integration.py
+      - tests/test_status.py
+      - tests/test_workflow.py
+    sources:
+      - git:ba63229232085d3cac35fb8401543813dbf26d80
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"

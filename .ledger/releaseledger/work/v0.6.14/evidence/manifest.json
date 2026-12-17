@@ -1,0 +1,52 @@
+{
+  "candidate_count": 2,
+  "candidates": [
+    {
+      "additions": 227,
+      "deletions": 4472,
+      "patch_file": "881cefbc3af791bfad24021c14c7c2376266aedf.patch",
+      "patch_sha256": "defb07c2e05e6c9e81afb036c05bf2ded340964abf9464bb109e8965a1a73109",
+      "paths": [
+        ".github/workflows/audio-e2e.yml",
+        ".github/workflows/tests.yml",
+        "pyproject.toml",
+        "tests/test_packaging_metadata.py",
+        "tests/test_speech.py",
+        "tests/test_speech_cross_package_integration.py",
+        "uv.lock"
+      ],
+      "sha": "881cefbc3af791bfad24021c14c7c2376266aedf",
+      "short_sha": "881cefb",
+      "source_ref": "git:881cefbc3af791bfad24021c14c7c2376266aedf"
+    },
+    {
+      "additions": 428,
+      "deletions": 22,
+      "patch_file": "ba63229232085d3cac35fb8401543813dbf26d80.patch",
+      "patch_sha256": "f867c4d5d9d64cd16f41239464096b9f2a1e5390081c7e12e0623d600ba7711e",
+      "paths": [
+        "docs/api.md",
+        "readio/integrations/voicerender.py",
+        "readio/progress.py",
+        "readio/status.py",
+        "tests/test_native_voicerender_dispatch.py",
+        "tests/test_render_workflow.py",
+        "tests/test_speech_cross_package_integration.py",
+        "tests/test_status.py",
+        "tests/test_workflow.py"
+      ],
+      "sha": "ba63229232085d3cac35fb8401543813dbf26d80",
+      "short_sha": "ba63229",
+      "source_ref": "git:ba63229232085d3cac35fb8401543813dbf26d80"
+    }
+  ],
+  "git_base_ref": "68127e51daea404cc175bade2bcfc4e92729ead7",
+  "git_base_sha": "68127e51daea404cc175bade2bcfc4e92729ead7",
+  "git_head_ref": "ba63229232085d3cac35fb8401543813dbf26d80",
+  "git_head_sha": "ba63229232085d3cac35fb8401543813dbf26d80",
+  "git_object_format": "sha1",
+  "include_merges": "nontrivial",
+  "object_type": "git_evidence_manifest",
+  "release_version": "v0.6.14",
+  "schema_version": 1
+}

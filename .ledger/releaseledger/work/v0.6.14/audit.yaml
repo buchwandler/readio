@@ -1,0 +1,59 @@
+schema_version: 1
+object_type: commit_audit_sheet
+versioning:
+  schema_version: 1
+  revision: 1
+release_version: v0.6.14
+git_base_ref: v0.6.13
+git_base_sha: 68127e51daea404cc175bade2bcfc4e92729ead7
+git_head_ref: HEAD
+git_head_sha: ba63229232085d3cac35fb8401543813dbf26d80
+git_range: 68127e51daea404cc175bade2bcfc4e92729ead7..ba63229232085d3cac35fb8401543813dbf26d80
+commit_count: 2
+rows:
+  - sha: 881cefbc3af791bfad24021c14c7c2376266aedf
+    source_ref: git:881cefbc3af791bfad24021c14c7c2376266aedf
+    short_sha: 881cefb
+    changed_paths:
+      - .github/workflows/audio-e2e.yml
+      - .github/workflows/tests.yml
+      - pyproject.toml
+      - tests/test_packaging_metadata.py
+      - tests/test_speech.py
+      - tests/test_speech_cross_package_integration.py
+      - uv.lock
+    stats:
+      files_changed: 7
+      insertions: 227
+      deletions: 4472
+    inspected: false
+    inspected_paths: []
+    observed_behavior: ""
+    public_impact: unknown
+    decision: needs_review
+    stale: false
+    evidence_subject: "feat: increase min package versions"
+  - sha: ba63229232085d3cac35fb8401543813dbf26d80
+    source_ref: git:ba63229232085d3cac35fb8401543813dbf26d80
+    short_sha: ba63229
+    changed_paths:
+      - docs/api.md
+      - readio/integrations/voicerender.py
+      - readio/progress.py
+      - readio/status.py
+      - tests/test_native_voicerender_dispatch.py
+      - tests/test_render_workflow.py
+      - tests/test_speech_cross_package_integration.py
+      - tests/test_status.py
+      - tests/test_workflow.py
+    stats:
+      files_changed: 9
+      insertions: 428
+      deletions: 22
+    inspected: false
+    inspected_paths: []
+    observed_behavior: ""
+    public_impact: unknown
+    decision: needs_review
+    stale: false
+    evidence_subject: "feat: fix voice render integration"
