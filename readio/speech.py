@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -109,6 +109,39 @@ def _speech_linguistics_error(
     )
 
 
+def _resolve_engine_options(
+    request: SpeakRequest,
+    *,
+    engine: str,
+    target: str,
+    language: str,
+    options: Mapping[str, Any],
+) -> dict[str, Any]:
+    pronunciation_keys = {"lexicons", "g2lex_files", "lexicon_data_policy"}
+    if not request.pronunciation.specified and not pronunciation_keys.intersection(options):
+        return dict(options)
+
+    from readio.integrations import voicerender as voicerender_integration
+
+    try:
+        return voicerender_integration.resolve_pronunciation_options(
+            engine=engine,
+            target=target,
+            language=language,
+            options=options,
+            lexicons=request.pronunciation.lexicons,
+            g2lex_files=request.pronunciation.g2lex_files,
+            lexicon_data_policy=request.pronunciation.lexicon_data_policy,
+        )
+    except Exception as error:
+        raise WorkflowResolutionError(
+            f"cannot resolve pronunciation options for {engine!r}:{target!r}: {error}",
+            code=_code(error) or "pronunciation_resolution_failed",
+            cause=error,
+            details={"engine": engine, "target": target, "language": language},
+        ) from error
+
+
 def _profile_for_request(request: SpeakRequest) -> Any:
 
     from readio.integrations import voicerender as voicerender_integration
@@ -127,6 +160,14 @@ def _profile_for_request(request: SpeakRequest) -> Any:
             raise WorkflowResolutionError(
                 f"cannot load RenderProfile {request.profile}: {error}", cause=error
             ) from error
+        pronunciation_keys = {"lexicons", "g2lex_files", "lexicon_data_policy"}
+        has_pronunciation_override = request.pronunciation.specified or bool(
+            pronunciation_keys.intersection(request.engine_options)
+        )
+        if has_pronunciation_override and request.role is None and len(profile.roles) > 1:
+            raise WorkflowResolutionError(
+                "pronunciation overrides on a multi-role RenderProfile require an explicit role"
+            )
         role_name = request.role or profile.default_role
         if role_name not in profile.roles:
             raise WorkflowResolutionError(
@@ -139,39 +180,75 @@ def _profile_for_request(request: SpeakRequest) -> Any:
             raise WorkflowResolutionError(
                 f"RenderProfile role {role_name!r} has an invalid binding"
             )
-        updated_binding = dict(binding)
-        changed = role_name != profile.default_role
-        if request.engine_options:
-            base_options = updated_binding.get("engine_options", updated_binding.get("options", {}))
-            if not isinstance(base_options, Mapping):
-                raise WorkflowResolutionError(
-                    f"RenderProfile role {role_name!r} has invalid engine options"
-                )
-            options = dict(base_options)
-            options.update(request.engine_options)
-            updated_binding["engine_options"] = options
-            changed = True
-        if request.speaker is not None:
-            updated_binding["speaker"] = request.speaker
-            changed = True
+        engine = binding.get("engine")
+        target = binding.get("target_id", binding.get("target"))
         language = request.language or role_profile.language
-        if language != role_profile.language:
-            changed = True
-        if changed:
-            updated_role = replace(
-                role_profile,
-                language=language,
-                binding=updated_binding,
+        base_options = binding.get("engine_options", binding.get("options", {}))
+        if not isinstance(base_options, Mapping):
+            raise WorkflowResolutionError(
+                f"RenderProfile role {role_name!r} has invalid engine options"
             )
-            roles = dict(profile.roles)
-            roles[role_name] = updated_role
-            profile = replace(
+        options = dict(base_options)
+        options.update(request.engine_options)
+        for key, selected in (
+            ("lexicons", request.pronunciation.lexicons),
+            ("g2lex_files", request.pronunciation.g2lex_files),
+            ("lexicon_data_policy", request.pronunciation.lexicon_data_policy),
+        ):
+            if selected is not None and key not in request.engine_options:
+                options.pop(key, None)
+        if request.pronunciation.specified or {
+            "lexicons",
+            "g2lex_files",
+            "lexicon_data_policy",
+        }.intersection(options):
+            if not isinstance(engine, str) or not isinstance(target, str):
+                raise WorkflowResolutionError(
+                    f"RenderProfile role {role_name!r} has no engine or target for pronunciation"
+                )
+            options = _resolve_engine_options(
+                request,
+                engine=engine,
+                target=target,
+                language=language,
+                options=options,
+            )
+
+        speaker = request.speaker if request.speaker is not None else binding.get("speaker")
+        changed = (
+            role_name != profile.default_role
+            or language != role_profile.language
+            or request.speaker is not None
+            or bool(request.engine_options)
+            or request.pronunciation.specified
+        )
+        if not changed:
+            return profile
+        if not isinstance(engine, str) or not isinstance(target, str):
+            raise WorkflowResolutionError(
+                f"RenderProfile role {role_name!r} has no engine or target"
+            )
+        try:
+            return voicerender_integration.set_profile_role(
                 profile,
-                roles=roles,
-                default_role=role_name,
-                profile_id=None,
-            ).with_identity()
-        return profile
+                role_name,
+                engine=engine,
+                target_id=target,
+                language=language,
+                voice=binding.get("voice"),
+                speaker=speaker,
+                voice_source=binding.get("voice_source"),
+                options=options,
+                offline=request.offline,
+                refresh=request.refresh,
+                make_default=role_name != profile.default_role,
+            )
+        except Exception as error:
+            raise WorkflowResolutionError(
+                f"cannot derive RenderProfile role {role_name!r}: {error}",
+                cause=error,
+                details={"profile": str(request.profile), "role": role_name},
+            ) from error
 
     selector = parse_voice_selector(request.voice)
     engine = request.engine or selector.engine
@@ -180,15 +257,23 @@ def _profile_for_request(request: SpeakRequest) -> Any:
         raise WorkflowResolutionError(
             "direct voice speech requires an engine and target, or a fully qualified voice selector"
         )
+    language = request.language or "en-US"
+    resolved_options = _resolve_engine_options(
+        request,
+        engine=engine,
+        target=target_id,
+        language=language,
+        options=dict(request.engine_options),
+    )
     try:
         return voicerender_integration.create_render_profile(
             engine=engine,
             target_id=target_id,
-            language=request.language or "en-US",
+            language=language,
             role=request.role or "narrator",
             voice=selector.voice,
             speaker=request.speaker,
-            options=dict(request.engine_options),
+            options=resolved_options,
             offline=request.offline,
             refresh=request.refresh,
         )
@@ -649,6 +734,9 @@ def speak(
     offline: bool = False,
     refresh: bool = False,
     engine_options: Mapping[str, Any] | None = None,
+    lexicons: Sequence[str] | None = None,
+    g2lex_files: Sequence[object] | None = None,
+    lexicon_data_policy: str | None = None,
     profile: str | Path | None = None,
     role: str | None = None,
     output: str | Path | None = None,
@@ -657,7 +745,7 @@ def speak(
     cancellation: CancellationToken | None = None,
 ) -> SpeakResult:
     """Speak text semantically, while retaining the transitional function-call form."""
-    from readio.api.types import SpeakRequest
+    from readio.api.types import PronunciationOptions, SpeakRequest
 
     if isinstance(request, str):
         request = SpeakRequest(
@@ -672,11 +760,28 @@ def speak(
             engine_options=dict(engine_options or {}),
             offline=offline,
             refresh=refresh,
+            pronunciation=PronunciationOptions(
+                lexicons=lexicons,
+                g2lex_files=g2lex_files,
+                lexicon_data_policy=lexicon_data_policy,
+            ),
         )
     elif (
         any(
             value is not None
-            for value in (voice, engine, target, language, speaker, profile, role, engine_options)
+            for value in (
+                voice,
+                engine,
+                target,
+                language,
+                speaker,
+                profile,
+                role,
+                engine_options,
+                lexicons,
+                g2lex_files,
+                lexicon_data_policy,
+            )
         )
         or offline
         or refresh

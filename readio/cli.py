@@ -62,6 +62,7 @@ def _command_name(args: argparse.Namespace) -> str:
         "engine_command",
         "model_command",
         "voices_command",
+        "lexicon_command",
         "voice_command",
         "profile_command",
         "profile_document_command",
@@ -581,6 +582,18 @@ def _one_off_render_intent(args: argparse.Namespace, service: api.Readio) -> api
 
 
 def _render_request(args: argparse.Namespace, service: api.Readio) -> api.RenderRequest:
+    lexicons = getattr(args, "lexicon", None)
+    g2lex_files = getattr(args, "g2lex_files", None)
+    policy = getattr(args, "lexicon_data_policy", None)
+    pronunciation = (
+        api.PronunciationOptions(
+            lexicons=None if lexicons is None else tuple(lexicons),
+            g2lex_files=None if g2lex_files is None else tuple(g2lex_files),
+            lexicon_data_policy=policy,
+        )
+        if lexicons is not None or g2lex_files is not None or policy is not None
+        else None
+    )
     intent = (
         api.load_render_intent(args.config)
         if getattr(args, "config", None) is not None
@@ -604,6 +617,8 @@ def _render_request(args: argparse.Namespace, service: api.Readio) -> api.Render
         replace_output=bool(getattr(args, "replace_output", False)),
         ffmpeg=getattr(args, "ffmpeg", None),
         ffprobe=getattr(args, "ffprobe", None),
+        role=getattr(args, "role", None),
+        pronunciation=pronunciation,
     )
 
 
@@ -664,6 +679,13 @@ def _run_intent_status(args: argparse.Namespace, service: api.Readio) -> int:
     return _emit_result(plan, as_json=args.json, human=_format_render_plan(plan))
 
 
+def _add_pronunciation_arguments(command: Any) -> None:
+    command.add_argument("--role", help="RenderProfile role for pronunciation overrides")
+    command.add_argument("--lexicon", action="append", default=None)
+    command.add_argument("--g2lex", dest="g2lex_files", type=Path, action="append", default=None)
+    command.add_argument("--lexicon-data-policy", choices=("auto", "installed-only"), default=None)
+
+
 def _add_status_command(commands: Any) -> None:
     status = commands.add_parser("status", help="Inspect the unified render workflow")
     status.add_argument("source", nargs="?", type=Path)
@@ -675,6 +697,7 @@ def _add_status_command(commands: Any) -> None:
     status.add_argument("--language")
     status.add_argument("--format", dest="output_format")
     status.add_argument("--output", type=Path)
+    _add_pronunciation_arguments(status)
     status.add_argument("--json", action="store_true")
 
 
@@ -695,6 +718,7 @@ def _add_render_command(commands: Any) -> None:
     command.add_argument("--variant", help="Override the user-friendly UtterPlan variant label")
     command.add_argument("--chapters", help="Override the book chapter selector")
     command.add_argument("--language", help="Override source/planner language")
+    _add_pronunciation_arguments(command)
     command.add_argument("--format", dest="output_format", help="Override final AudioExport format")
     command.add_argument("--output", type=Path, help="Override final media output path")
     command.add_argument(
@@ -731,6 +755,9 @@ def _add_speak_command(commands: Any) -> None:
     command.add_argument("--offline", action="store_true")
     command.add_argument("--refresh", action="store_true")
     command.add_argument("--engine-option", action="append", default=[], metavar="KEY=VALUE")
+    command.add_argument("--lexicon", action="append", default=None)
+    command.add_argument("--g2lex", dest="g2lex_files", type=Path, action="append", default=None)
+    command.add_argument("--lexicon-data-policy", choices=("auto", "installed-only"), default=None)
     command.add_argument("--output", type=Path)
     command.add_argument("--no-play", action="store_true")
     command.add_argument("--json", action="store_true")
@@ -775,6 +802,9 @@ def _run_speak(args: argparse.Namespace) -> int:
             offline=args.offline,
             refresh=args.refresh,
             engine_options=dict(value.split("=", 1) for value in args.engine_option),
+            lexicons=args.lexicon,
+            g2lex_files=args.g2lex_files,
+            lexicon_data_policy=args.lexicon_data_policy,
             profile=args.profile,
             role=args.role,
             output=args.output,
@@ -845,7 +875,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else:
                     print(format_doctor_report(result))
                 return 0
-            if args.command in {"engines", "models", "voices", "voice", "profile", "runtime"}:
+            if args.command in {
+                "engines",
+                "lexicons",
+                "models",
+                "voices",
+                "voice",
+                "profile",
+                "runtime",
+            }:
                 return run_control_command(args, api)
     except CLIUsageError as error:
         return _report_error(error, args, status=2)

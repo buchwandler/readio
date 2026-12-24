@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from readio.api import Readio, RenderRequest, render_request_from_intent
+from readio.api import PronunciationOptions, Readio, RenderRequest, render_request_from_intent
 from readio.intent import (
     PreparationIntent,
     ProjectionIntent,
@@ -168,6 +168,10 @@ def test_intent_bridge_maps_persisted_preparation_and_projection(
     request = render_request_from_intent(
         intent,
         config_path=config_dir / "article.readio.toml",
+        role="guide",
+        pronunciation=PronunciationOptions(
+            lexicons=("named:example",), g2lex_files=(Path("custom.g2lex"),)
+        ),
     )
 
     assert intent.preparation.speech_profile == Path("speech-profile.toml")
@@ -176,6 +180,9 @@ def test_intent_bridge_maps_persisted_preparation_and_projection(
     assert request.preparation.speech_profile == (config_dir / "speech-profile.toml").resolve()
     assert request.preparation.pronunciations == {"Readio": "ree-dee-oh"}
     assert request.projection.pause_timing == "engaging"
+    assert request.role == "guide"
+    assert request.pronunciation.lexicons == ("named:example",)
+    assert request.pronunciation.g2lex_files == (Path("custom.g2lex"),)
     assert request.planning.planner_config.linguistics.use_spacy is True
     assert request.planning.planner_config.linguistics.spacy_model_size == "md"
     assert request.planning.planner_config.linguistics.require_spacy is True

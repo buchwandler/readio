@@ -99,6 +99,28 @@ def add_control_commands(commands: Any) -> None:
     voice_show.add_argument("--lang")
     voice_show.add_argument("--json", action="store_true")
 
+    lexicons = commands.add_parser(
+        "lexicons", help="Discover and inspect VoiceRender pronunciation sources"
+    )
+    lexicon_commands = lexicons.add_subparsers(dest="lexicon_command", required=True)
+    lexicon_list = lexicon_commands.add_parser("list", help="List named lexicons")
+    lexicon_inspect = lexicon_commands.add_parser("inspect", help="Inspect a named lexicon")
+    for lexicon_command in (lexicon_list, lexicon_inspect):
+        lexicon_command.add_argument("--engine", required=True)
+        lexicon_command.add_argument("--target")
+        lexicon_command.add_argument("--lang")
+        lexicon_command.add_argument("--offline", action="store_true")
+        lexicon_command.add_argument("--refresh", action="store_true")
+        lexicon_command.add_argument("--preference", default="auto")
+        lexicon_command.add_argument("--json", action="store_true")
+    lexicon_inspect.add_argument("selector")
+    lexicon_file = lexicon_commands.add_parser(
+        "inspect-file", help="Inspect a local G2Lex manifest"
+    )
+    lexicon_file.add_argument("path", type=Path)
+    lexicon_file.add_argument("--engine", required=True)
+    lexicon_file.add_argument("--json", action="store_true")
+
     voice = commands.add_parser("voice", help="Create and manage voice artifacts")
     voice_commands = voice.add_subparsers(dest="voice_command", required=True)
     source = voice_commands.add_parser("source", help="Manage reusable voice sources")
@@ -147,6 +169,13 @@ def add_control_commands(commands: Any) -> None:
     profile_create.add_argument("--role", default="narrator")
     profile_create.add_argument("--speaker")
     profile_create.add_argument("--option", action="append", default=[], metavar="KEY=VALUE")
+    profile_create.add_argument("--lexicon", action="append", default=None)
+    profile_create.add_argument(
+        "--g2lex", dest="g2lex_files", type=Path, action="append", default=None
+    )
+    profile_create.add_argument(
+        "--lexicon-data-policy", choices=("auto", "installed-only"), default=None
+    )
     profile_create.add_argument("--offline", action="store_true")
     profile_create.add_argument("--refresh", action="store_true")
     profile_create.add_argument("-o", "--output", type=Path, required=True)
@@ -218,6 +247,9 @@ def add_control_commands(commands: Any) -> None:
     role_set.add_argument("--language", required=True)
     role_set.add_argument("--speaker")
     role_set.add_argument("--option", action="append", default=[], metavar="KEY=VALUE")
+    role_set.add_argument("--lexicon", action="append", default=None)
+    role_set.add_argument("--g2lex", dest="g2lex_files", type=Path, action="append", default=None)
+    role_set.add_argument("--lexicon-data-policy", choices=("auto", "installed-only"), default=None)
     role_set.add_argument("--offline", action="store_true")
     role_set.add_argument("--refresh", action="store_true")
     role_set.add_argument("--make-default", action="store_true")
@@ -742,6 +774,30 @@ def run_control_command(args: argparse.Namespace, api: Any) -> int:
             return 0
         return _emit(result, as_json=args.json)
 
+    if command == "lexicons":
+        if args.lexicon_command == "list":
+            result = api.list_lexicons(
+                args.engine,
+                language=args.lang,
+                target=args.target,
+                offline=args.offline,
+                refresh=args.refresh,
+                preference=args.preference,
+            )
+        elif args.lexicon_command == "inspect":
+            result = api.inspect_lexicon(
+                args.selector,
+                engine=args.engine,
+                language=args.lang,
+                target=args.target,
+                offline=args.offline,
+                refresh=args.refresh,
+                preference=args.preference,
+            )
+        else:
+            result = api.inspect_lexicon_file(args.path, engine=args.engine)
+        return _emit(result, as_json=args.json)
+
     if command == "voice":
         if args.voice_command == "source":
             if args.source_command == "create":
@@ -833,6 +889,9 @@ def run_control_command(args: argparse.Namespace, api: Any) -> int:
                 voice_source=args.voice_source,
                 speaker=args.speaker,
                 options=_assignments(args.option),
+                lexicons=args.lexicon,
+                g2lex_files=args.g2lex_files,
+                lexicon_data_policy=args.lexicon_data_policy,
                 offline=args.offline,
                 refresh=args.refresh,
                 output=args.output,
@@ -861,6 +920,9 @@ def run_control_command(args: argparse.Namespace, api: Any) -> int:
                     voice_source=args.voice_source,
                     speaker=args.speaker,
                     options=_assignments(args.option),
+                    lexicons=args.lexicon,
+                    g2lex_files=args.g2lex_files,
+                    lexicon_data_policy=args.lexicon_data_policy,
                     offline=args.offline,
                     refresh=args.refresh,
                     make_default=args.make_default,

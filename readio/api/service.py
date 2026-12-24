@@ -26,6 +26,7 @@ from readio.api.types import (
     PlanningOptions,
     PlanRequest,
     ProjectionOptions,
+    PronunciationOptions,
     ReadioCapabilities,
     RebuildStage,
     RenderExecutionOptions,
@@ -173,6 +174,8 @@ def render_request_from_intent(
     replace_output: bool = False,
     ffmpeg: Path | None = None,
     ffprobe: Path | None = None,
+    role: str | None = None,
+    pronunciation: PronunciationOptions | None = None,
 ) -> RenderRequest:
     """Resolve a persisted intent into the canonical file-to-audio request."""
     resolved = resolve_render_intent(
@@ -230,6 +233,8 @@ def render_request_from_intent(
             ffmpeg=ffmpeg,
             ffprobe=ffprobe,
         ),
+        role=role,
+        pronunciation=pronunciation if pronunciation is not None else PronunciationOptions(),
     )
 
 
@@ -516,6 +521,100 @@ class Readio:
                 target=target,
                 cause=error,
                 details={"language": language, "offline": offline, "refresh": refresh},
+            ) from error
+
+    def list_lexicons(
+        self,
+        engine: str,
+        *,
+        language: str | None = None,
+        target: str | None = None,
+        offline: bool = False,
+        refresh: bool = False,
+        preference: str = "auto",
+    ) -> Any:
+        """Discover named lexicons without initializing a synthesis model."""
+        from readio.integrations import voicerender
+
+        details = {
+            "language": language,
+            "offline": offline,
+            "refresh": refresh,
+            "preference": preference,
+        }
+        try:
+            return voicerender.discover_lexicons(
+                engine=engine,
+                language=language,
+                target=target,
+                offline=offline,
+                refresh=refresh,
+                preference=preference,
+            )
+        except Exception as error:
+            raise CatalogError(
+                f"Cannot list pronunciation lexicons for engine {engine!r}.",
+                operation="list_lexicons",
+                engine=engine,
+                target=target,
+                cause=error,
+                details=details,
+            ) from error
+
+    def inspect_lexicon(
+        self,
+        selector: str,
+        *,
+        engine: str,
+        language: str | None = None,
+        target: str | None = None,
+        offline: bool = False,
+        refresh: bool = False,
+        preference: str = "auto",
+    ) -> Any:
+        """Inspect one named pronunciation lexicon without loading a model."""
+        from readio.integrations import voicerender
+
+        details = {
+            "selector": selector,
+            "language": language,
+            "offline": offline,
+            "refresh": refresh,
+            "preference": preference,
+        }
+        try:
+            return voicerender.inspect_lexicon(
+                selector,
+                engine=engine,
+                language=language,
+                target=target,
+                offline=offline,
+                refresh=refresh,
+                preference=preference,
+            )
+        except Exception as error:
+            raise CatalogError(
+                f"Cannot inspect pronunciation lexicon {selector!r} for engine {engine!r}.",
+                operation="inspect_lexicon",
+                engine=engine,
+                target=target,
+                cause=error,
+                details=details,
+            ) from error
+
+    def inspect_lexicon_file(self, path: str | Path, *, engine: str) -> Any:
+        """Inspect one local G2Lex manifest through VoiceRender."""
+        from readio.integrations import voicerender
+
+        try:
+            return voicerender.inspect_g2lex_file(path, engine=engine)
+        except Exception as error:
+            raise CatalogError(
+                f"Cannot inspect G2Lex file {path!s} for engine {engine!r}.",
+                operation="inspect_lexicon_file",
+                engine=engine,
+                cause=error,
+                details={"path": str(path)},
             ) from error
 
     def list_engine_options(

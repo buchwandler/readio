@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 from voicerender import VoiceCloneRequest  # type: ignore[import-not-found]
 
 from readio.engines import (
@@ -135,6 +138,7 @@ from .types import (
     PauseTiming,
     PlanningOptions,
     ProjectionOptions,
+    PronunciationOptions,
     ReadioCapabilities,
     RebuildStage,
     RenderRequest,
@@ -171,6 +175,54 @@ from .types import (
     WorkflowStep,
 )
 
+
+def list_lexicons(
+    engine: str,
+    *,
+    language: str | None = None,
+    target: str | None = None,
+    offline: bool = False,
+    refresh: bool = False,
+    preference: str = "auto",
+) -> Any:
+    """Discover named lexicons through VoiceRender without loading a model."""
+    return Readio().list_lexicons(
+        engine,
+        language=language,
+        target=target,
+        offline=offline,
+        refresh=refresh,
+        preference=preference,
+    )
+
+
+def inspect_lexicon(
+    selector: str,
+    *,
+    engine: str,
+    language: str | None = None,
+    target: str | None = None,
+    offline: bool = False,
+    refresh: bool = False,
+    preference: str = "auto",
+) -> Any:
+    """Inspect one named lexicon through VoiceRender."""
+    return Readio().inspect_lexicon(
+        selector,
+        engine=engine,
+        language=language,
+        target=target,
+        offline=offline,
+        refresh=refresh,
+        preference=preference,
+    )
+
+
+def inspect_lexicon_file(path: str | Path, *, engine: str) -> Any:
+    """Inspect one local G2Lex manifest through VoiceRender."""
+    return Readio().inspect_lexicon_file(path, engine=engine)
+
+
 __all__ = [
     "INTENT_SCHEMA",
     "AudioBuffer",
@@ -202,6 +254,7 @@ __all__ = [
     "PreparationOptions",
     "ProjectionIntent",
     "ProjectionOptions",
+    "PronunciationOptions",
     "Readio",
     "ReadioCapabilities",
     "ReadioError",
@@ -276,6 +329,8 @@ __all__ = [
     "inspect_document_voice_requirements",
     "inspect_engine",
     "inspect_engine_model",
+    "inspect_lexicon",
+    "inspect_lexicon_file",
     "inspect_source",
     "inspect_spacy_model",
     "inspect_speech_replacement_profile",
@@ -286,6 +341,7 @@ __all__ = [
     "list_engine_models",
     "list_engine_options",
     "list_engines",
+    "list_lexicons",
     "list_profile_roles",
     "list_spacy_models",
     "list_voices",

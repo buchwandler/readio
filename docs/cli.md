@@ -158,6 +158,37 @@ readio speak --profile narrator.renderprofile.toml --role narrator \
 
 `speak` synthesizes literal text through VoiceRender and plays by default. `--output` writes WAV and `--no-play` skips local playback. Use `--json` for a machine-readable result.
 
+## Pronunciation sources
+
+`--lexicon NAME` and `--g2lex PATH` are repeatable and preserve their supplied order. `--lexicon-data-policy` accepts `auto` or `installed-only`. These options are available on `speak`, `render`, `status`, `profile create`, and `profile role set`. Named-source discovery is separate from synthesis:
+
+```bash
+readio lexicons list --engine kokoro --target v1.0 --lang en-US --offline --json
+readio lexicons inspect lexhint --engine kokoro --target v1.0 --lang en-US
+readio lexicons inspect-file ./custom.g2lex --engine kokoro
+
+readio profile create --engine kokoro --target v1.0 --language en-US \
+  --voice af_heart --lexicon lexhint --g2lex ./custom.g2lex \
+  --lexicon-data-policy installed-only -o narrator.renderprofile.toml
+readio profile role set narrator.renderprofile.toml narrator \
+  --engine kokoro --target v1.0 --language en-US --voice af_heart \
+  --lexicon lexhint --g2lex ./custom.g2lex -o narrator.updated.renderprofile.toml
+
+readio speak --profile narrator.renderprofile.toml --role narrator \
+  --lexicon lexhint --g2lex ./custom.g2lex --no-play "Hello."
+readio render article.docx --profile narrator.renderprofile.toml --language en-US \
+  --role narrator --lexicon lexhint --g2lex ./custom.g2lex -o article.mp3
+```
+
+`lexicons list` and `lexicons inspect` also accept `--offline`, `--refresh`, and `--preference`; `inspect-file` validates a local G2Lex manifest without model initialization. Readio delegates selection and validation to VoiceRender. It does not install lexicons or silently fall back when `installed-only` cannot be satisfied. Use `--offline` for cache-only catalog inspection and `installed-only` when the pronunciation data policy must be restricted to installed data.
+`profile create` and `profile role set` accept `--offline` and `--refresh` for VoiceRender binding resolution. `speak` accepts the same flags. `render` uses the selected profile and its data policy, and does not provide a separate lexicon installation command.
+
+For a profile-backed request, the selected role's RenderProfile settings are the base. An explicit pronunciation flag replaces only the corresponding base setting, and unrelated engine options remain intact. If a command also supplies a conflicting generic engine option such as `--engine-option lexicons=...` or `--option lexicons=...`, VoiceRender rejects the conflict. Omitted pronunciation flags preserve the profile's existing settings. In Python, `None` means omitted and an explicit empty collection is passed to VoiceRender as an empty value; the CLI has no separate disable flag.
+
+A single-role profile uses its only/default role. A pronunciation override on a multi-role profile requires `--role` so it cannot change every speaker by accident. `profile document create` has no global pronunciation flags for its multi-role cast; bind or update pronunciation settings with `profile role set` for each intended role.
+
+Profile creation stores VoiceRender's canonical options and pinned G2Lex file references. `speak` and `render` overrides derive a new effective profile without changing the source TOML. `render` passes that profile to UtterPlan projection and VoiceRender through the existing bundle snapshot path. The same canonical profile can reuse its variant and compatible chapter artifacts; changed pronunciation settings select a different profile identity and variant while conversion and compatible compile artifacts remain reusable. A stored G2Lex file whose contents no longer match its pin fails before bundle reuse unless the request supplies an explicit G2Lex override. Use `profile role set` to persist a new pin. Readio does not create a `.readio` directory.
+
 ## ONNX Runtime provider controls
 
 ```bash

@@ -80,6 +80,57 @@ print(
 
 `SpeakResult` exposes `sample_rate`, `channels`, `duration_seconds`, `profile_id`, and warnings safe to show in an application. Its `audio` remains an in-memory `AudioBuffer`, with `to_wav_bytes()` available for explicit WAV transport and `write_wav()` available only when file output is requested.
 
+## Pronunciation options and discovery
+
+`PronunciationOptions` is shared by `SpeakRequest` and `RenderRequest`. It carries ordered named selectors, ordered local G2Lex paths, and an optional VoiceRender data policy. Resolution and pinning are delegated to VoiceRender; Readio does not maintain a second lexicon catalog or transformation stage.
+
+```python
+from pathlib import Path
+from readio.api import PronunciationOptions, Readio, RenderRequest, SpeakRequest
+
+service = Readio()
+pronunciation = PronunciationOptions(
+    lexicons=("lexhint",),
+    g2lex_files=(Path("custom.g2lex"),),
+    lexicon_data_policy="installed-only",
+)
+
+speech = service.synthesize(
+    SpeakRequest(
+        text="Who is there?",
+        voice="kokoro:v1.0/af_heart",
+        language="en-US",
+        pronunciation=pronunciation,
+    )
+)
+request = RenderRequest(
+    source=Path("article.docx"),
+    profile=Path("narrator.renderprofile.toml"),
+    role="narrator",
+    pronunciation=pronunciation,
+)
+plan = service.inspect(request)
+```
+
+The module-level `readio.api.speak()` convenience function also accepts `lexicons`, `g2lex_files`, and `lexicon_data_policy` directly. For profile authoring, `create_profile()` accepts the same keyword options, plus `offline` and `refresh`; `set_profile_role()` accepts them for one explicit role, supports the same binding controls, and requires an `output` path or explicit `in_place=True`.
+
+Use the `Readio` catalog delegates for named discovery and inspection:
+
+```python
+catalog = service.list_lexicons(
+    "kokoro", target="v1.0", language="en-US", offline=True
+)
+lexicon = service.inspect_lexicon(
+    "lexhint", engine="kokoro", target="v1.0", language="en-US", offline=True
+)
+file_info = service.inspect_lexicon_file(Path("custom.g2lex"), engine="kokoro")
+```
+
+Named catalog calls forward `offline`, `refresh`, and `preference` to VoiceRender and do not initialize a synthesis model. Local file inspection validates through VoiceRender's public API. Readio does not install pronunciation assets. `installed-only` is passed to VoiceRender as the requested data policy; missing or changed resources are errors, not an implicit fallback.
+
+When a profile is selected, its engine options are the base. Explicit pronunciation fields replace the corresponding profile setting, while unrelated options are retained. A conflicting generic engine option and dedicated pronunciation field in the same request is rejected. Omitted fields preserve the existing profile. `None` means omitted; an empty tuple is forwarded as an explicit empty value and is interpreted by VoiceRender.
+
+Single-role requests select that role. A pronunciation override for a multi-role profile requires `role` so the change is unambiguous. Readio derives an effective profile for one-shot `speak` and `render` overrides and never saves over the supplied source profile. `render` passes the effective profile through UtterPlan projection and the existing VoiceRender bundle snapshot, so the profile identity determines the variant. Repeating the same settings reuses compatible chapter artifacts; changed settings select a new variant without invalidating compatible conversion or compile artifacts. Existing G2Lex pins are checked before bundle inspection. Changed contents fail unless an explicit G2Lex override repins them; use `profile role set` to make that pin persistent. No `.readio` directory is created.
 Pass a `CancellationToken` to `synthesize()` when the application needs cooperative cancellation. Readio checks the token at stage boundaries. It does not interrupt a VoiceRender engine call already in progress.
 
 ## Application catalog and errors

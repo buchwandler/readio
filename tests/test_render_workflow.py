@@ -12,6 +12,7 @@ from readio.api.service import Readio
 from readio.api.types import (
     CancellationToken,
     ProjectionOptions,
+    PronunciationOptions,
     RenderPlanRequest,
     RenderRequest,
     WorkflowEvent,
@@ -381,6 +382,161 @@ def test_returned_voicerender_failure_is_not_masked_by_post_stage_inspection(
     assert caught.value.selector == "chapter 5, speech 29"
     assert caught.value.details["specialist_code"] == "synthesis.backend_error"
     assert len(inspections) == 6
+
+
+def test_pronunciation_render_passes_effective_profile_to_utterplan_and_voice_render(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_source_inputs(monkeypatch)
+    source_profile = SimpleNamespace(
+        default_role="narrator",
+        roles={
+            "narrator": SimpleNamespace(
+                language="en-US",
+                binding={
+                    "engine": "kokoro",
+                    "target_id": "v1",
+                    "voice": "a",
+                    "engine_options": {"speed": 1.0, "lexicons": ["profile-lexicon"]},
+                },
+            )
+        },
+    )
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(workflow, "load_render_profile", lambda _path: source_profile)
+    monkeypatch.setattr(
+        workflow,
+        "resolve_pronunciation_options",
+        lambda **kwargs: (
+            captured.update(resolved=kwargs)
+            or {
+                "speed": 1.0,
+                "lexicons": ["canonical"],
+                "lexicon_data_policy": "installed-only",
+            }
+        ),
+    )
+    effective_profile = object()
+    monkeypatch.setattr(
+        workflow,
+        "set_profile_role",
+        lambda profile, role, **kwargs: (
+            captured.update(profile=profile, role=role, options=kwargs["options"])
+            or effective_profile
+        ),
+    )
+
+    def save_profile(profile: object, path: Path) -> Path:
+        captured["saved_profile"] = profile
+        Path(path).write_text("effective profile", encoding="utf-8")
+        return Path(path)
+
+    monkeypatch.setattr(workflow, "save_render_profile", save_profile)
+    request = replace(
+        _request(tmp_path, output=tmp_path / "result.mp3"),
+        role="narrator",
+        pronunciation=PronunciationOptions(
+            lexicons=("named:example",), lexicon_data_policy="installed-only"
+        ),
+    )
+    resolved = workflow._resolve(request)
+    assert resolved.profile != request.profile
+    assert resolved.profile.read_text(encoding="utf-8") == "effective profile"
+    assert request.profile.read_text(encoding="utf-8") == "profile"
+    assert captured["role"] == "narrator"
+    assert "lexicons" not in captured["resolved"]["options"]
+    assert captured["options"] == {
+        "speed": 1.0,
+        "lexicons": ["canonical"],
+        "lexicon_data_policy": "installed-only",
+    }
+
+    workspaces: list[WorkspaceRef] = []
+    monkeypatch.setattr(
+        workflow,
+        "resolve_workspace",
+        lambda root: (
+            workspaces.append(WorkspaceRef(root=Path(root), kind="document")) or workspaces[-1]
+        ),
+    )
+    calls: list[tuple[str, object]] = []
+
+    class Service:
+        def render_plan(
+            self, _workspace: WorkspaceRef, stage_request: RenderPlanRequest, **_kwargs: object
+        ) -> object:
+            assert stage_request.profile == resolved.profile
+            calls.append(("render_plan", stage_request.profile))
+            return object()
+
+        def render(
+            self, _workspace: WorkspaceRef, stage_request: object, **_kwargs: object
+        ) -> object:
+            calls.append(("render", stage_request))
+            return object()
+
+    try:
+        workflow._invoke_stage(
+            Service(),
+            request,
+            resolved,
+            resolved.policy,
+            SimpleNamespace(stage="render_plan", package="UtterPlan", selector="all", force=False),
+            None,
+        )
+        workflow._invoke_stage(
+            Service(),
+            request,
+            resolved,
+            resolved.policy,
+            SimpleNamespace(stage="render", package="VoiceRender", selector="all", force=False),
+            "narrator--effective",
+        )
+        assert [name for name, _ in calls] == ["render_plan", "render"]
+        assert calls[1][1].variant == "narrator--effective"
+    finally:
+        profile_path = resolved.profile
+        resolved.cleanup()
+    assert not profile_path.exists()
+
+
+def test_invalid_render_pronunciation_stops_before_workflow_stages(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _mock_source_inputs(monkeypatch)
+    source_profile = SimpleNamespace(
+        default_role="narrator",
+        roles={
+            "narrator": SimpleNamespace(
+                language="en-US",
+                binding={"engine": "kokoro", "target_id": "v1"},
+            )
+        },
+    )
+    failure = ValueError("a pinned pronunciation file changed")
+    monkeypatch.setattr(workflow, "load_render_profile", lambda _path: source_profile)
+
+    def reject_pronunciation(**_kwargs: object) -> object:
+        raise failure
+
+    monkeypatch.setattr(workflow, "resolve_pronunciation_options", reject_pronunciation)
+    request = replace(
+        _request(tmp_path, output=tmp_path / "result.mp3"),
+        pronunciation=PronunciationOptions(g2lex_files=(tmp_path / "custom.g2lex",)),
+    )
+    calls: list[str] = []
+
+    class Service:
+        def create_workspace(self, *_args: object, **_kwargs: object) -> object:
+            calls.append("convert")
+            return object()
+
+    with pytest.raises(WorkflowResolutionError) as caught:
+        workflow.render_workflow(Service(), request)
+
+    assert caught.value.cause is failure
+    assert caught.value.code == "pronunciation_resolution_failed"
+    assert calls == []
 
 
 def test_inspect_and_render_dry_run_use_temporary_policy_without_writes(

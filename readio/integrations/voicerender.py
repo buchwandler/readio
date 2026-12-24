@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any, Literal, cast
 
 import voicerender  # type: ignore[import-not-found]
@@ -163,9 +164,88 @@ def preflight_render_plan(plan: Any, *, output: Any = None, **options: Any) -> A
     return voicerender.preflight_render_plan(plan, output=output, **options)
 
 
+def discover_lexicons(
+    *,
+    engine: str,
+    language: str | None = None,
+    target: str | None = None,
+    offline: bool = False,
+    refresh: bool = False,
+    preference: str = "auto",
+) -> Any:
+    """Discover named pronunciation sources through VoiceRender's public API."""
+    return voicerender.discover_lexicons(
+        engine=engine,
+        language=language,
+        target=target,
+        offline=offline,
+        refresh=refresh,
+        preference=preference,
+    )
+
+
+def inspect_lexicon(
+    selector: str,
+    *,
+    engine: str,
+    language: str | None = None,
+    target: str | None = None,
+    offline: bool = False,
+    refresh: bool = False,
+    preference: str = "auto",
+) -> Any:
+    """Inspect one named pronunciation source through VoiceRender's public API."""
+    return voicerender.inspect_lexicon(
+        selector,
+        engine=engine,
+        language=language,
+        target=target,
+        offline=offline,
+        refresh=refresh,
+        preference=preference,
+    )
+
+
+def inspect_g2lex_file(path: str | Path, *, engine: str) -> Any:
+    """Inspect a local G2Lex manifest through VoiceRender's public API."""
+    return voicerender.inspect_g2lex_file(path, engine=engine)
+
+
+def resolve_pronunciation_options(
+    *,
+    engine: str,
+    language: str,
+    target: str | None = None,
+    options: Mapping[str, Any] | None = None,
+    lexicons: Any = None,
+    g2lex_files: Any = None,
+    lexicon_data_policy: str | None = None,
+) -> dict[str, Any]:
+    """Canonicalize dedicated and generic pronunciation options in VoiceRender."""
+    return voicerender.resolve_pronunciation_options(
+        engine=engine,
+        language=language,
+        target=target,
+        options=options,
+        lexicons=lexicons,
+        g2lex_files=g2lex_files,
+        lexicon_data_policy=lexicon_data_policy,
+    )
+
+
 def render_renderplan_memory(plan: Any, **options: Any) -> Any:
     """Render selected RenderPlan occurrences without persisting their audio."""
     return voicerender.render_renderplan_memory(plan, **options)
+
+
+def set_profile_role(profile: Any, role: str, **options: Any) -> Any:
+    """Derive an in-memory RenderProfile role through VoiceRender's public API."""
+    return voicerender.set_profile_role(profile, role, **options)
+
+
+def save_render_profile(profile: Any, path: str | Path) -> Path:
+    """Save an effective RenderProfile through VoiceRender's public API."""
+    return voicerender.save_render_profile(profile, path)
 
 
 def create_render_profile(**options: Any) -> Any:

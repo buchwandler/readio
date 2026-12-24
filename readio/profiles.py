@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import fields, is_dataclass
 from enum import Enum
 from pathlib import Path
@@ -51,6 +51,36 @@ def _binding_source(
     return voice_source
 
 
+def _resolved_profile_options(
+    *,
+    engine: str,
+    target: str,
+    language: str,
+    options: Mapping[str, Any] | None,
+    lexicons: Sequence[str] | None,
+    g2lex_files: Sequence[object] | None,
+    lexicon_data_policy: str | None,
+) -> dict[str, Any]:
+    selected = dict(options or {})
+    pronunciation_keys = {"lexicons", "g2lex_files", "lexicon_data_policy"}
+    if (
+        lexicons is None
+        and g2lex_files is None
+        and lexicon_data_policy is None
+        and not pronunciation_keys.intersection(selected)
+    ):
+        return selected
+    return voicerender.resolve_pronunciation_options(
+        engine=engine,
+        target=target,
+        language=language,
+        options=selected,
+        lexicons=lexicons,
+        g2lex_files=g2lex_files,
+        lexicon_data_policy=lexicon_data_policy,
+    )
+
+
 def create_profile(
     *,
     engine: str,
@@ -64,6 +94,9 @@ def create_profile(
     voice_source: str | Path | dict[str, Any] | None = None,
     speaker: str | int | None = None,
     options: dict[str, Any] | None = None,
+    lexicons: Sequence[str] | None = None,
+    g2lex_files: Sequence[object] | None = None,
+    lexicon_data_policy: str | None = None,
     offline: bool = False,
     refresh: bool = False,
     output: str | Path,
@@ -75,6 +108,15 @@ def create_profile(
         prepared_voice=prepared_voice,
         voice_source=voice_source,
     )
+    resolved_options = _resolved_profile_options(
+        engine=engine,
+        target=target,
+        language=language,
+        options=options,
+        lexicons=lexicons,
+        g2lex_files=g2lex_files,
+        lexicon_data_policy=lexicon_data_policy,
+    )
     profile = voicerender.create_render_profile(
         engine=engine,
         target_id=target,
@@ -83,7 +125,7 @@ def create_profile(
         voice=voice,
         speaker=speaker,
         voice_source=source,
-        options=dict(options or {}),
+        options=resolved_options,
         offline=offline,
         refresh=refresh,
     )
@@ -216,6 +258,9 @@ def set_profile_role(
     voice_source: str | Path | dict[str, Any] | None = None,
     speaker: str | int | None = None,
     options: dict[str, Any] | None = None,
+    lexicons: Sequence[str] | None = None,
+    g2lex_files: Sequence[object] | None = None,
+    lexicon_data_policy: str | None = None,
     offline: bool = False,
     refresh: bool = False,
     make_default: bool = False,
@@ -230,6 +275,15 @@ def set_profile_role(
         prepared_voice=prepared_voice,
         voice_source=voice_source,
     )
+    resolved_options = _resolved_profile_options(
+        engine=engine,
+        target=target,
+        language=language,
+        options=options,
+        lexicons=lexicons,
+        g2lex_files=g2lex_files,
+        lexicon_data_policy=lexicon_data_policy,
+    )
     updated = voicerender.set_profile_role(
         profile,
         role,
@@ -239,7 +293,7 @@ def set_profile_role(
         voice=voice,
         speaker=speaker,
         voice_source=source,
-        options=dict(options or {}),
+        options=resolved_options,
         offline=offline,
         refresh=refresh,
         make_default=make_default,

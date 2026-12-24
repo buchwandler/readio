@@ -5,12 +5,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from renderplan import RenderProfile, RoleProfile
 from ssmdconvert import BookConversionOptions
 
 from readio import render_workflow as workflow
 from readio.api.service import Readio
-from readio.api.types import ComposeRequest, RenderRequest
-from readio.errors import WorkflowStateError
+from readio.api.types import ComposeRequest, PronunciationOptions, RenderRequest
+from readio.errors import WorkflowResolutionError, WorkflowStateError
 from readio.workspace import PreparationOptions, WorkspacePolicy, WorkspaceRef
 
 _FORMATS = {"m4b": SimpleNamespace(extension=".m4b")}
@@ -567,3 +568,181 @@ def test_unsafe_or_failed_composition_remains_blocked(
     with pytest.raises(WorkflowStateError, match="compose"):
         workflow.render_workflow(RecordingService(), request)
     assert calls == []
+
+
+def test_persistent_pronunciation_identity_reuses_and_changes_variants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request, bundle = _persistent_inputs(tmp_path, monkeypatch)
+    source_profile = RenderProfile(
+        roles={
+            "narrator": RoleProfile(
+                language="en-US",
+                binding={
+                    "engine": "kokoro",
+                    "target_id": "v1",
+                    "voice": "a",
+                    "engine_options": {"speed": 1.0},
+                },
+            )
+        },
+        default_role="narrator",
+    ).with_identity()
+    monkeypatch.setattr(workflow, "load_render_profile", lambda _path: source_profile)
+
+    def resolve_options(**kwargs: object) -> dict[str, object]:
+        options = dict(kwargs["options"])
+        selectors = kwargs.get("lexicons")
+        if selectors is not None:
+            options["lexicons"] = list(selectors)
+        return options
+
+    monkeypatch.setattr(workflow, "resolve_pronunciation_options", resolve_options)
+
+    def update_profile(profile: RenderProfile, role: str, **kwargs: object) -> RenderProfile:
+        old_role = profile.roles[role]
+        binding = dict(old_role.binding)
+        binding["engine_options"] = kwargs["options"]
+        roles = dict(profile.roles)
+        roles[role] = RoleProfile(
+            language=str(kwargs["language"]), binding=binding, requirements=old_role.requirements
+        )
+        return replace(profile, roles=roles, profile_id=None).with_identity()
+
+    monkeypatch.setattr(workflow, "set_profile_role", update_profile)
+    saved_paths: list[Path] = []
+
+    def save_profile(profile: RenderProfile, path: Path) -> Path:
+        selected = Path(path)
+        selected.write_text(profile.profile_id or profile.computed_id(), encoding="utf-8")
+        saved_paths.append(selected)
+        return selected
+
+    monkeypatch.setattr(workflow, "save_render_profile", save_profile)
+    monkeypatch.setattr(
+        workflow,
+        "inspect_source_provenance",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            state="match", reason=None, replacement_safe=True, force_required=False
+        ),
+    )
+    monkeypatch.setattr(
+        workflow,
+        "inspect_bundle_compile",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            state="complete", replacement_safe=True, force_required=False
+        ),
+    )
+    first_effective = update_profile(
+        source_profile,
+        "narrator",
+        language="en-US",
+        options={"speed": 1.0, "lexicons": ["first"]},
+    )
+    first_profile_id = first_effective.profile_id or first_effective.computed_id()
+    known_variant = f"narrator--{first_profile_id.removeprefix('sha256:')[:12]}"
+    seen_profiles: set[str] = {first_profile_id}
+
+    def inspect_projection(*_args: object, **kwargs: object) -> SimpleNamespace:
+        profile_id = Path(kwargs["profile"]).read_text(encoding="utf-8")
+        variant = f"narrator--{profile_id.removeprefix('sha256:')[:12]}"
+        state = "complete" if profile_id in seen_profiles else "not_started"
+        seen_profiles.add(profile_id)
+        return SimpleNamespace(
+            state=state,
+            variant=variant,
+            recommended_selector="2",
+            replacement_safe=True,
+            force_required=False,
+        )
+
+    monkeypatch.setattr(workflow, "inspect_bundle_projection", inspect_projection)
+
+    def inspect_render(*args: object, **_kwargs: object) -> SimpleNamespace:
+        render_request = args[1]
+        state = "complete" if render_request.variant == known_variant else "not_started"
+        return SimpleNamespace(state=state, replacement_safe=True, force_required=False)
+
+    monkeypatch.setattr(workflow, "inspect_bundle_render", inspect_render)
+
+    first_request = replace(
+        request,
+        role="narrator",
+        pronunciation=PronunciationOptions(lexicons=("first",)),
+    )
+    first = Readio().inspect(first_request)
+    same = Readio().inspect(first_request)
+    changed = Readio().inspect(
+        replace(first_request, pronunciation=PronunciationOptions(lexicons=("second",)))
+    )
+
+    first_projection = next(step for step in first.steps if step.stage == "render_plan")
+    same_projection = next(step for step in same.steps if step.stage == "render_plan")
+    changed_projection = next(step for step in changed.steps if step.stage == "render_plan")
+    first_render = next(step for step in first.steps if step.stage == "render")
+    same_render = next(step for step in same.steps if step.stage == "render")
+    changed_render = next(step for step in changed.steps if step.stage == "render")
+    assert first.variant == same.variant
+    assert changed.variant != first.variant
+    assert first_projection.action == same_projection.action == "reuse"
+    assert changed_projection.action == "execute"
+    assert first_render.action == same_render.action == "reuse"
+    assert changed_render.action == "execute"
+    assert (
+        first_projection.selector == same_projection.selector == changed_projection.selector == "2"
+    )
+    assert all(step.action == "reuse" for plan in (first, same, changed) for step in plan.steps[:2])
+    assert request.profile.read_text(encoding="utf-8") == "profile"
+    assert not (tmp_path / ".readio").exists()
+    assert not (bundle / ".readio").exists()
+    assert all(not path.exists() for path in saved_paths)
+
+
+def test_changed_pinned_g2lex_fails_before_persistent_bundle_reuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request, bundle = _persistent_inputs(tmp_path, monkeypatch)
+    custom = tmp_path / "custom.g2lex"
+    custom.write_text("updated file", encoding="utf-8")
+    source_profile = RenderProfile(
+        roles={
+            "narrator": RoleProfile(
+                language="en-US",
+                binding={
+                    "engine": "kokoro",
+                    "target_id": "v1",
+                    "voice": "a",
+                    "engine_options": {"g2lex_files": [{"path": str(custom), "sha256": "0" * 64}]},
+                },
+            )
+        },
+        default_role="narrator",
+    ).with_identity()
+    monkeypatch.setattr(workflow, "load_render_profile", lambda _path: source_profile)
+
+    class ChangedPinnedFile(Exception):
+        code = "pronunciation.changed_content"
+
+    failure = ChangedPinnedFile(f"G2Lex file {custom} changed since it was pinned")
+    calls: list[str] = []
+
+    def validate_pin(**_kwargs: object) -> object:
+        calls.append("resolve")
+        raise failure
+
+    monkeypatch.setattr(workflow, "resolve_pronunciation_options", validate_pin)
+
+    class NoStageService:
+        def create_workspace(self, *_args: object, **_kwargs: object) -> object:
+            calls.append("convert")
+            return object()
+
+    with pytest.raises(WorkflowResolutionError) as caught:
+        workflow.render_workflow(NoStageService(), request)
+
+    assert caught.value.cause is failure
+    assert caught.value.code == "pronunciation.changed_content"
+    assert "explicitly update the RenderProfile" in str(caught.value)
+    assert calls == ["resolve"]
+    assert bundle.exists()
+    assert not (bundle / ".readio").exists()

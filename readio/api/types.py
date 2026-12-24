@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import wave
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from io import BytesIO
@@ -25,6 +25,7 @@ from readio.workspace import (
 DiagnosticsMode = Literal["errors", "warnings", "all", "none"]
 PipelineStage = Literal["convert", "compile", "render_plan", "render", "compose", "export"]
 
+PronunciationDataPolicy = Literal["auto", "installed-only"]
 
 StatusState = Literal[
     "not_started",
@@ -245,6 +246,40 @@ class VoiceRenderOptions:
     fail_fast: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class PronunciationOptions:
+    """Ordered pronunciation overrides for one selected voice role."""
+
+    lexicons: tuple[str, ...] | None = None
+    g2lex_files: tuple[object, ...] | None = None
+    lexicon_data_policy: PronunciationDataPolicy | None = None
+
+    def __post_init__(self) -> None:
+        if self.lexicons is not None:
+            if isinstance(self.lexicons, (str, bytes)) or not isinstance(self.lexicons, Sequence):
+                raise TypeError("lexicons must be an ordered sequence of selector strings")
+            lexicons = tuple(self.lexicons)
+            if any(not isinstance(item, str) or not item.strip() for item in lexicons):
+                raise ValueError("lexicon selectors must be non-empty strings")
+            object.__setattr__(self, "lexicons", lexicons)
+        if self.g2lex_files is not None:
+            if isinstance(self.g2lex_files, (str, bytes)) or not isinstance(
+                self.g2lex_files, Sequence
+            ):
+                raise TypeError("g2lex_files must be an ordered sequence of file references")
+            object.__setattr__(self, "g2lex_files", tuple(self.g2lex_files))
+        if self.lexicon_data_policy not in (None, "auto", "installed-only"):
+            raise ValueError("lexicon_data_policy must be 'auto' or 'installed-only'")
+
+    @property
+    def specified(self) -> bool:
+        """Whether the caller supplied at least one pronunciation field."""
+        return any(
+            value is not None
+            for value in (self.lexicons, self.g2lex_files, self.lexicon_data_policy)
+        )
+
+
 @dataclass(frozen=True)
 class CompositionOptions:
     pause_policy: Any | None = None
@@ -284,6 +319,7 @@ class SpeakRequest:
     engine_options: Mapping[str, Any] = dataclass_field(default_factory=dict)
     offline: bool = False
     refresh: bool = False
+    pronunciation: PronunciationOptions = dataclass_field(default_factory=PronunciationOptions)
 
     def __post_init__(self) -> None:
         if not self.text.strip():
@@ -299,6 +335,8 @@ class SpeakRequest:
         if self.spacy_model_size not in (None, "sm", "md", "lg", "trf"):
             raise ValueError("spacy_model_size must be one of sm, md, lg, or trf")
         object.__setattr__(self, "engine_options", MappingProxyType(dict(self.engine_options)))
+        if not isinstance(self.pronunciation, PronunciationOptions):
+            raise TypeError("pronunciation must be a PronunciationOptions instance")
 
 
 @dataclass(frozen=True, slots=True)
@@ -728,6 +766,8 @@ class RenderRequest:
     preparation: PreparationOptions = dataclass_field(default_factory=PreparationOptions)
     composition: CompositionOptions = dataclass_field(default_factory=CompositionOptions)
     export: ExportOptions = dataclass_field(default_factory=ExportOptions)
+    pronunciation: PronunciationOptions = dataclass_field(default_factory=PronunciationOptions)
+    role: str | None = None
 
 
 WorkflowReasonCode = Literal[

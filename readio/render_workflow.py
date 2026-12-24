@@ -42,6 +42,9 @@ from readio.integrations.utterplan import inspect_bundle_compile, inspect_bundle
 from readio.integrations.voicerender import (
     inspect_bundle_render,
     load_render_profile,
+    resolve_pronunciation_options,
+    save_render_profile,
+    set_profile_role,
     unwrap_workflow_cancellation,
 )
 from readio.intent import _default_output_path
@@ -88,6 +91,11 @@ class _ResolvedRender:
     output: Path
     expected_extension: str
     warnings: tuple[str, ...]
+    profile_tempdir: Any | None = None
+
+    def cleanup(self) -> None:
+        if self.profile_tempdir is not None:
+            self.profile_tempdir.cleanup()
 
 
 def _value(report: object, name: str, default: Any = None) -> Any:
@@ -123,6 +131,125 @@ def _is_within(path: Path, directory: Path) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _validate_profile_pronunciation(profile: Any) -> None:
+    roles = getattr(profile, "roles", None)
+    if not isinstance(roles, Mapping):
+        return
+    pronunciation_keys = {"lexicons", "g2lex_files", "lexicon_data_policy"}
+    for role_name, role in roles.items():
+        binding = getattr(role, "binding", None)
+        if not isinstance(binding, Mapping):
+            continue
+        options = binding.get("engine_options", binding.get("options", {}))
+        if not isinstance(options, Mapping) or not pronunciation_keys.intersection(options):
+            continue
+        engine = binding.get("engine")
+        target = binding.get("target_id", binding.get("target"))
+        if not isinstance(engine, str) or not isinstance(target, str):
+            raise WorkflowResolutionError(
+                f"RenderProfile role {role_name!r} has no engine or target",
+                code="invalid_profile",
+            )
+        try:
+            resolve_pronunciation_options(
+                engine=engine,
+                target=target,
+                language=role.language,
+                options=options,
+            )
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            message = str(exc)
+            if code == "pronunciation.changed_content":
+                message += (
+                    ". Restore the pinned file or explicitly update the RenderProfile to repin it."
+                )
+            raise WorkflowResolutionError(
+                f"Cannot validate pronunciation settings for RenderProfile role {role_name!r}: {message}",
+                cause=exc,
+                code=code if isinstance(code, str) else "pronunciation_resolution_failed",
+                details={"role": role_name, "engine": engine, "target": target},
+            ) from exc
+
+
+def _resolve_pronunciation_profile(request: RenderRequest, profile: Any) -> Any:
+    if not request.pronunciation.specified:
+        _validate_profile_pronunciation(profile)
+        return profile
+    if request.role is None and len(profile.roles) > 1:
+        raise WorkflowResolutionError(
+            "pronunciation overrides on a multi-role RenderProfile require an explicit role",
+            code="ambiguous_profile_role",
+        )
+    role_name = request.role or profile.default_role
+    if role_name not in profile.roles:
+        raise WorkflowResolutionError(
+            f"RenderProfile has no role {role_name!r}",
+            code="invalid_profile_role",
+            details={"role": role_name},
+        )
+    role = profile.roles[role_name]
+    binding = role.binding
+    if not isinstance(binding, Mapping):
+        raise WorkflowResolutionError(
+            f"RenderProfile role {role_name!r} has an invalid binding",
+            code="invalid_profile",
+        )
+    engine = binding.get("engine")
+    target = binding.get("target_id", binding.get("target"))
+    if not isinstance(engine, str) or not isinstance(target, str):
+        raise WorkflowResolutionError(
+            f"RenderProfile role {role_name!r} has no engine or target",
+            code="invalid_profile",
+        )
+    base_options = binding.get("engine_options", binding.get("options", {}))
+    if not isinstance(base_options, Mapping):
+        raise WorkflowResolutionError(
+            f"RenderProfile role {role_name!r} has invalid engine options",
+            code="invalid_profile",
+        )
+    options = dict(base_options)
+    for key, selected in (
+        ("lexicons", request.pronunciation.lexicons),
+        ("g2lex_files", request.pronunciation.g2lex_files),
+        ("lexicon_data_policy", request.pronunciation.lexicon_data_policy),
+    ):
+        if selected is not None:
+            options.pop(key, None)
+    try:
+        options = resolve_pronunciation_options(
+            engine=engine,
+            target=target,
+            language=role.language,
+            options=options,
+            lexicons=request.pronunciation.lexicons,
+            g2lex_files=request.pronunciation.g2lex_files,
+            lexicon_data_policy=request.pronunciation.lexicon_data_policy,
+        )
+        updated_profile = set_profile_role(
+            profile,
+            role_name,
+            engine=engine,
+            target_id=target,
+            language=role.language,
+            voice=binding.get("voice"),
+            speaker=binding.get("speaker"),
+            voice_source=binding.get("voice_source"),
+            options=options,
+        )
+        _validate_profile_pronunciation(updated_profile)
+        return updated_profile
+    except WorkflowResolutionError:
+        raise
+    except Exception as exc:
+        raise WorkflowResolutionError(
+            f"Cannot resolve pronunciation profile role {role_name!r}: {exc}",
+            cause=exc,
+            code=getattr(exc, "code", None) or "pronunciation_resolution_failed",
+            details={"role": role_name, "engine": engine, "target": target},
+        ) from exc
 
 
 def _resolve(request: RenderRequest) -> _ResolvedRender:
@@ -172,7 +299,7 @@ def _resolve(request: RenderRequest) -> _ResolvedRender:
             f"Cannot inspect source: {exc}", cause=exc, code="unsupported_source"
         ) from exc
     try:
-        load_render_profile(profile)
+        profile_value = load_render_profile(profile)
     except Exception as exc:
         raise WorkflowResolutionError(
             f"Cannot load RenderProfile: {exc}", cause=exc, code="invalid_profile"
@@ -242,6 +369,21 @@ def _resolve(request: RenderRequest) -> _ResolvedRender:
         explicit = Path(request.bundle).expanduser().resolve(strict=False)
         if explicit != policy.root:
             warnings.append("SOURCE is already a bundle; the separate bundle option is ignored.")
+    profile_value = _resolve_pronunciation_profile(request, profile_value)
+    profile_tempdir = None
+    if request.pronunciation.specified:
+        profile_tempdir = TemporaryDirectory(prefix="readio-pronunciation-profile-")
+        effective_profile = Path(profile_tempdir.name) / "effective.renderprofile.toml"
+        try:
+            save_render_profile(profile_value, effective_profile)
+        except Exception as exc:
+            profile_tempdir.cleanup()
+            raise WorkflowResolutionError(
+                f"Cannot save resolved pronunciation profile: {exc}",
+                cause=exc,
+                code="invalid_profile",
+            ) from exc
+        profile = effective_profile
     return _ResolvedRender(
         source=source,
         profile=profile,
@@ -251,6 +393,7 @@ def _resolve(request: RenderRequest) -> _ResolvedRender:
         output=output,
         expected_extension=extension.casefold(),
         warnings=tuple(warnings),
+        profile_tempdir=profile_tempdir,
     )
 
 
@@ -679,7 +822,10 @@ def _inspect_with_policy(
 def inspect_render_workflow(request: RenderRequest) -> WorkflowPlan:
     """Return a specialist-backed convergence plan without creating or changing files."""
     resolved = _resolve(request)
-    return _inspect_with_policy(resolved, request, resolved.policy)
+    try:
+        return _inspect_with_policy(resolved, request, resolved.policy)
+    finally:
+        resolved.cleanup()
 
 
 def _raise_if_blocked(plan: WorkflowPlan) -> None:
@@ -1098,46 +1244,49 @@ def render_workflow(
     if not dry_run:
         check_cancellation(cancellation)
     resolved = _resolve(request)
-    if not dry_run:
+    try:
+        if not dry_run:
+            check_cancellation(cancellation)
+        initial_plan = _inspect_with_policy(resolved, request, resolved.policy)
+        if dry_run:
+            return initial_plan
         check_cancellation(cancellation)
-    initial_plan = _inspect_with_policy(resolved, request, resolved.policy)
-    if dry_run:
-        return initial_plan
-    check_cancellation(cancellation)
-    _raise_if_blocked(initial_plan)
-    if resolved.policy.mode == "temporary":
-        with TemporaryDirectory(prefix="readio-render-") as temporary_root:
-            temporary_path = Path(temporary_root).resolve()
-            if _is_within(resolved.output, temporary_path):
-                raise OutputCollisionError(
-                    "final output must be outside the temporary workflow workspace"
+        _raise_if_blocked(initial_plan)
+        if resolved.policy.mode == "temporary":
+            with TemporaryDirectory(prefix="readio-render-") as temporary_root:
+                temporary_path = Path(temporary_root).resolve()
+                if _is_within(resolved.output, temporary_path):
+                    raise OutputCollisionError(
+                        "final output must be outside the temporary workflow workspace"
+                    )
+                runtime_policy = replace(
+                    resolved.policy,
+                    root=temporary_path / resolved.policy.root.name,
+                    newly_created=True,
+                    cleanup=True,
                 )
-            runtime_policy = replace(
-                resolved.policy,
-                root=temporary_path / resolved.policy.root.name,
-                newly_created=True,
-                cleanup=True,
-            )
-            return _execute_stages(
-                service,
-                request,
-                resolved,
-                runtime_policy,
-                on_progress,
-                cancellation,
-                include_report,
-                workflow_started,
-            )
-    return _execute_stages(
-        service,
-        request,
-        resolved,
-        resolved.policy,
-        on_progress,
-        cancellation,
-        include_report,
-        workflow_started,
-    )
+                return _execute_stages(
+                    service,
+                    request,
+                    resolved,
+                    runtime_policy,
+                    on_progress,
+                    cancellation,
+                    include_report,
+                    workflow_started,
+                )
+        return _execute_stages(
+            service,
+            request,
+            resolved,
+            resolved.policy,
+            on_progress,
+            cancellation,
+            include_report,
+            workflow_started,
+        )
+    finally:
+        resolved.cleanup()
 
 
 __all__ = ["inspect_render_workflow", "render_workflow"]

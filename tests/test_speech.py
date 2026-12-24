@@ -13,7 +13,13 @@ import pytest
 from renderplan import RenderProfile, RoleProfile
 
 from readio import speech
-from readio.api.types import AudioBuffer, CancellationToken, SpeakRequest, SpeakResult
+from readio.api.types import (
+    AudioBuffer,
+    CancellationToken,
+    PronunciationOptions,
+    SpeakRequest,
+    SpeakResult,
+)
 from readio.errors import (
     OutputCollisionError,
     WorkflowCancelledError,
@@ -663,13 +669,34 @@ def test_direct_voice_profile_creation_and_stored_profile_overrides(
                 binding={
                     "engine": "kokoro",
                     "target_id": "kokoro-v1",
-                    "engine_options": {"speed": 1.0},
+                    "engine_options": {"speed": 1.0, "lexicons": ["profile-lexicon"]},
                 },
             ),
         },
         default_role="narrator",
     ).with_identity()
     monkeypatch.setattr(render_adapter, "load_render_profile", lambda _path: stored)
+    profile_calls: list[tuple[str, dict[str, Any]]] = []
+
+    def resolve_options(**options: Any) -> dict[str, Any]:
+        profile_calls.append(("resolve", options))
+        return {"speed": options["options"]["speed"], "lexicons": ["canonical-guide"]}
+
+    def update_role(profile: RenderProfile, role: str, **options: Any) -> RenderProfile:
+        profile_calls.append(("set", options))
+        old_role = profile.roles[role]
+        binding = dict(old_role.binding)
+        binding["speaker"] = options["speaker"]
+        binding["engine_options"] = options["options"]
+        roles = dict(profile.roles)
+        roles[role] = RoleProfile(
+            language=options["language"], binding=binding, requirements=old_role.requirements
+        )
+        default_role = role if options["make_default"] else profile.default_role
+        return RenderProfile(roles=roles, default_role=default_role).with_identity()
+
+    monkeypatch.setattr(render_adapter, "resolve_pronunciation_options", resolve_options)
+    monkeypatch.setattr(render_adapter, "set_profile_role", update_role)
     resolved = speech._profile_for_request(
         SpeakRequest(
             text="hello",
@@ -678,17 +705,129 @@ def test_direct_voice_profile_creation_and_stored_profile_overrides(
             language="de-DE",
             speaker="speaker-a",
             engine_options={"speed": 1.3},
+            pronunciation=PronunciationOptions(lexicons=("guide",)),
         )
     )
 
     assert resolved.default_role == "guide"
     assert resolved.roles["guide"].language == "de-DE"
     assert resolved.roles["guide"].binding["speaker"] == "speaker-a"
-    assert resolved.roles["guide"].binding["engine_options"] == {"speed": 1.3}
+    assert resolved.roles["guide"].binding["engine_options"] == {
+        "speed": 1.3,
+        "lexicons": ["canonical-guide"],
+    }
+    assert "lexicons" not in profile_calls[0][1]["options"]
+    assert profile_calls[0][0] == "resolve"
+    assert profile_calls[1][0] == "set"
+    assert profile_calls[1][1]["options"] == {
+        "speed": 1.3,
+        "lexicons": ["canonical-guide"],
+    }
     assert stored.default_role == "narrator"
     assert stored.roles["guide"].language == "fr-FR"
+    assert stored.roles["guide"].binding["engine_options"] == {
+        "speed": 1.0,
+        "lexicons": ["profile-lexicon"],
+    }
     assert resolved.profile_id != stored.profile_id
     assert not list(tmp_path.iterdir()), "loading and adapting profiles must not persist artifacts"
+
+
+def test_profile_pronunciation_override_requires_role_for_multi_role_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import readio.integrations.voicerender as render_adapter
+
+    profile = RenderProfile(
+        roles={
+            "narrator": RoleProfile(
+                language="en-US",
+                binding={"engine": "kokoro", "target_id": "v1", "voice": "a"},
+            ),
+            "guide": RoleProfile(
+                language="en-US",
+                binding={"engine": "kokoro", "target_id": "v1", "voice": "b"},
+            ),
+        },
+        default_role="narrator",
+    ).with_identity()
+    monkeypatch.setattr(render_adapter, "load_render_profile", lambda _path: profile)
+
+    with pytest.raises(WorkflowResolutionError, match="require an explicit role"):
+        speech._profile_for_request(
+            SpeakRequest(
+                text="hello",
+                profile=Path("multi-role.toml"),
+                pronunciation=PronunciationOptions(lexicons=("guide",)),
+            )
+        )
+
+
+def test_direct_speak_resolves_pronunciation_before_profile_creation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import readio.integrations.voicerender as render_adapter
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+    profile = SimpleNamespace(profile_id="pronunciation-profile")
+    monkeypatch.setattr(
+        render_adapter,
+        "resolve_pronunciation_options",
+        lambda **options: (
+            calls.append(("resolve", options)) or {"speed": 1.2, "lexicons": ["canonical-lexicon"]}
+        ),
+    )
+    monkeypatch.setattr(
+        render_adapter,
+        "create_render_profile",
+        lambda **options: calls.append(("create", options)) or profile,
+    )
+
+    resolved = speech._profile_for_request(
+        SpeakRequest(
+            text="Who is there?",
+            voice="kokoro:kokoro-v1/af_heart",
+            language="en-US",
+            engine_options={"speed": 1.2},
+            pronunciation=PronunciationOptions(
+                lexicons=["lexhint"],
+                g2lex_files=[Path("custom.g2lex")],
+                lexicon_data_policy="installed-only",
+            ),
+        )
+    )
+
+    assert resolved is profile
+    assert [name for name, _options in calls] == ["resolve", "create"]
+    resolver_options = calls[0][1]
+    assert resolver_options["engine"] == "kokoro"
+    assert resolver_options["target"] == "kokoro-v1"
+    assert resolver_options["lexicons"] == ("lexhint",)
+    assert resolver_options["g2lex_files"] == (Path("custom.g2lex"),)
+    assert resolver_options["lexicon_data_policy"] == "installed-only"
+    assert calls[1][1]["options"] == {"speed": 1.2, "lexicons": ["canonical-lexicon"]}
+
+
+def test_speak_convenience_function_builds_pronunciation_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[SpeakRequest] = []
+    monkeypatch.setattr(
+        speech, "speak_request", lambda request, **_kwargs: requests.append(request) or object()
+    )
+
+    result = speech.speak(
+        "Hello",
+        no_play=True,
+        lexicons=["first", "second"],
+        g2lex_files=[Path("custom.g2lex")],
+        lexicon_data_policy="auto",
+    )
+
+    assert result is not None
+    assert requests[0].pronunciation.lexicons == ("first", "second")
+    assert requests[0].pronunciation.g2lex_files == (Path("custom.g2lex"),)
+    assert requests[0].pronunciation.lexicon_data_policy == "auto"
 
 
 def test_speak_request_synthesizes_direct_mimo_selector_with_fake_backend(
@@ -742,6 +881,18 @@ def test_speak_request_uses_profile_role_language(
         return stored
 
     monkeypatch.setattr(render_adapter, "load_render_profile", load_profile)
+
+    def update_profile(profile: RenderProfile, role: str, **options: Any) -> RenderProfile:
+        roles = dict(profile.roles)
+        old_role = roles[role]
+        roles[role] = RoleProfile(
+            language=options["language"],
+            binding=old_role.binding,
+            requirements=old_role.requirements,
+        )
+        return RenderProfile(roles=roles, default_role=profile.default_role).with_identity()
+
+    monkeypatch.setattr(render_adapter, "set_profile_role", update_profile)
     request = SpeakRequest(
         text="Bonjour",
         profile=profile_path,

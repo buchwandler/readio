@@ -140,6 +140,15 @@ def test_profile_role_uses_specialist_binding_contract_and_explicit_write_mode(
     )
     monkeypatch.setattr(
         profiles.voicerender,
+        "resolve_pronunciation_options",
+        lambda **kwargs: (
+            captured.update(resolved=kwargs)
+            or {"lexicons": ["canonical"], "lexicon_data_policy": "auto"}
+        ),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        profiles.voicerender,
         "set_profile_role",
         lambda profile, role, **kwargs: (
             captured.update(profile=profile, role=role, **kwargs) or native_profile
@@ -161,6 +170,9 @@ def test_profile_role_uses_specialist_binding_contract_and_explicit_write_mode(
             target="clone",
             language="en-US",
             reference_wav="alice.wav",
+            lexicons=["requested"],
+            g2lex_files=[Path("custom.g2lex")],
+            lexicon_data_policy="installed-only",
             make_default=True,
             output=output,
         )
@@ -169,12 +181,64 @@ def test_profile_role_uses_specialist_binding_contract_and_explicit_write_mode(
     assert captured["profile"] == profile_path
     assert captured["role"] == "alice"
     assert captured["target_id"] == "clone"
+    assert captured["options"] == {
+        "lexicons": ["canonical"],
+        "lexicon_data_policy": "auto",
+    }
+    assert captured["resolved"]["g2lex_files"] == [Path("custom.g2lex")]
     assert captured["voice_source"] == profiles.voicerender.local_reference_source("alice.wav")
     assert captured["make_default"] is True
     assert captured["path"] == output
 
     with pytest.raises(ValueError, match="exactly one"):
         profiles.set_default_profile_role(profile_path, "alice")
+
+
+def test_profile_create_resolves_pronunciation_before_native_creation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+    native_profile = object()
+    resolved = {
+        "lexicons": ["canonical"],
+        "g2lex_files": ["/pinned/custom.g2lex"],
+        "lexicon_data_policy": "installed-only",
+    }
+    monkeypatch.setattr(
+        profiles.voicerender,
+        "resolve_pronunciation_options",
+        lambda **options: calls.append(("resolve", options)) or resolved,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        profiles.voicerender,
+        "create_render_profile",
+        lambda **options: calls.append(("create", options)) or native_profile,
+    )
+    monkeypatch.setattr(
+        profiles,
+        "_persist_profile",
+        lambda profile, path, **kwargs: calls.append(
+            ("persist", {"profile": profile, "path": path, **kwargs})
+        ),
+    )
+
+    result = profiles.create_profile(
+        engine="kokoro",
+        target="v1",
+        language="en-US",
+        options={"speed": 1.0},
+        lexicons=["first"],
+        g2lex_files=[Path("custom.g2lex")],
+        lexicon_data_policy="auto",
+        output=tmp_path / "profile.toml",
+    )
+
+    assert result is native_profile
+    assert [name for name, _ in calls] == ["resolve", "create", "persist"]
+    assert calls[0][1]["lexicons"] == ["first"]
+    assert calls[0][1]["g2lex_files"] == [Path("custom.g2lex")]
+    assert calls[1][1]["options"] == resolved
 
 
 def test_profile_refresh_never_overwrites_source_without_output(

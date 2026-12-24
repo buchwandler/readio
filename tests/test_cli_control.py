@@ -45,6 +45,170 @@ def test_control_command_parser_families_and_required_source() -> None:
     assert parsed.in_place is True
 
 
+def test_lexicon_commands_parse_list_inspect_and_local_file() -> None:
+    parser = cli.build_parser()
+    listed = parser.parse_args(
+        [
+            "lexicons",
+            "list",
+            "--engine",
+            "kokoro",
+            "--target",
+            "v1.0",
+            "--lang",
+            "en-US",
+            "--offline",
+            "--refresh",
+            "--preference",
+            "local",
+            "--json",
+        ]
+    )
+    assert listed.lexicon_command == "list"
+    assert listed.engine == "kokoro"
+    assert listed.target == "v1.0"
+    assert listed.lang == "en-US"
+    assert listed.offline and listed.refresh
+    assert listed.preference == "local"
+
+    inspected = parser.parse_args(
+        ["lexicons", "inspect", "lexhint", "--engine", "kokoro", "--lang", "en-US"]
+    )
+    assert inspected.selector == "lexhint"
+    local_file = parser.parse_args(
+        ["lexicons", "inspect-file", "custom.g2lex", "--engine", "kokoro"]
+    )
+    assert local_file.path == Path("custom.g2lex")
+
+
+def test_lexicon_cli_forwards_arguments_and_emits_json_and_human(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        cli.api,
+        "list_lexicons",
+        lambda engine, **kwargs: (
+            captured.update(engine=engine, **kwargs) or {"engine": engine, "entries": []}
+        ),
+    )
+    assert (
+        cli.main(
+            [
+                "lexicons",
+                "list",
+                "--engine",
+                "kokoro",
+                "--target",
+                "v1.0",
+                "--lang",
+                "en-US",
+                "--offline",
+                "--refresh",
+                "--preference",
+                "local",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert captured == {
+        "engine": "kokoro",
+        "language": "en-US",
+        "target": "v1.0",
+        "offline": True,
+        "refresh": True,
+        "preference": "local",
+    }
+    assert json.loads(capsys.readouterr().out)["result"]["entries"] == []
+
+    monkeypatch.setattr(
+        cli.api,
+        "inspect_lexicon",
+        lambda selector, **kwargs: (
+            captured.update(selector=selector, **kwargs) or {"selector": selector}
+        ),
+    )
+    assert (
+        cli.main(
+            [
+                "lexicons",
+                "inspect",
+                "lexhint",
+                "--engine",
+                "kokoro",
+                "--target",
+                "v1.0",
+                "--lang",
+                "en-US",
+                "--offline",
+                "--refresh",
+                "--preference",
+                "local",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert captured["selector"] == "lexhint"
+    assert captured["engine"] == "kokoro"
+    assert captured["preference"] == "local"
+    capsys.readouterr()
+
+    monkeypatch.setattr(
+        cli.api,
+        "inspect_lexicon_file",
+        lambda path, *, engine: captured.update(path=path, file_engine=engine) or {"valid": True},
+    )
+    assert cli.main(["lexicons", "inspect-file", "custom.g2lex", "--engine", "kokoro"]) == 0
+    assert captured["path"] == Path("custom.g2lex")
+    assert captured["file_engine"] == "kokoro"
+    assert "valid: True" in capsys.readouterr().out
+
+
+def test_speak_cli_forwards_ordered_pronunciation_options(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    captured: dict[str, object] = {}
+    result = SimpleNamespace(sample_rate=22050, audio=[0.0, 0.0])
+    monkeypatch.setattr(
+        cli.api,
+        "speak",
+        lambda text, **kwargs: captured.update(text=text, **kwargs) or result,
+    )
+
+    assert (
+        cli.main(
+            [
+                "speak",
+                "Who",
+                "is",
+                "there?",
+                "--voice",
+                "kokoro:kokoro-v1/af_heart",
+                "--lexicon",
+                "first",
+                "--lexicon",
+                "second",
+                "--g2lex",
+                "first.g2lex",
+                "--g2lex",
+                "second.g2lex",
+                "--lexicon-data-policy",
+                "installed-only",
+                "--no-play",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert captured["text"] == "Who is there?"
+    assert captured["lexicons"] == ["first", "second"]
+    assert captured["g2lex_files"] == [Path("first.g2lex"), Path("second.g2lex")]
+    assert captured["lexicon_data_policy"] == "installed-only"
+    assert json.loads(capsys.readouterr().out)["result"]["sample_rate"] == 22050
+
+
 def test_profile_document_inspect_emits_human_and_json_results(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -402,6 +566,14 @@ def test_voice_clone_and_profile_role_set_forward_binding_options(
                 "alice-ref",
                 "--option",
                 "x=y",
+                "--lexicon",
+                "first",
+                "--lexicon",
+                "second",
+                "--g2lex",
+                "custom.g2lex",
+                "--lexicon-data-policy",
+                "auto",
                 "--make-default",
                 "--in-place",
             ]
@@ -412,7 +584,98 @@ def test_voice_clone_and_profile_role_set_forward_binding_options(
     role_kwargs = cast(dict[str, object], captured["kwargs"])
     assert role_kwargs["voicefolio_ref"] == "alice-ref"
     assert role_kwargs["options"] == {"x": "y"}
+    assert role_kwargs["lexicons"] == ["first", "second"]
+    assert role_kwargs["g2lex_files"] == [Path("custom.g2lex")]
+    assert role_kwargs["lexicon_data_policy"] == "auto"
     assert role_kwargs["make_default"] is True
+
+
+def test_profile_create_forwards_pronunciation_options(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        cli.api,
+        "create_profile",
+        lambda **kwargs: captured.update(kwargs) or "created",
+    )
+    output = tmp_path / "profile.toml"
+
+    assert (
+        cli.main(
+            [
+                "profile",
+                "create",
+                "--engine",
+                "kokoro",
+                "--target",
+                "v1",
+                "--language",
+                "en-US",
+                "--voice",
+                "af_heart",
+                "--lexicon",
+                "first",
+                "--lexicon",
+                "second",
+                "--g2lex",
+                "custom.g2lex",
+                "--lexicon-data-policy",
+                "auto",
+                "-o",
+                str(output),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert captured["lexicons"] == ["first", "second"]
+    assert captured["g2lex_files"] == [Path("custom.g2lex")]
+    assert captured["lexicon_data_policy"] == "auto"
+    assert json.loads(capsys.readouterr().out)["result"] == "created"
+
+
+def test_render_cli_builds_pronunciation_request_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parser = cli.build_parser()
+    args = parser.parse_args(
+        [
+            "render",
+            "source.md",
+            "--profile",
+            "profile.toml",
+            "--role",
+            "guide",
+            "--lexicon",
+            "first",
+            "--lexicon",
+            "second",
+            "--g2lex",
+            "custom.g2lex",
+            "--lexicon-data-policy",
+            "installed-only",
+        ]
+    )
+    intent = object()
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(cli, "_one_off_render_intent", lambda *_args: intent)
+    monkeypatch.setattr(
+        cli.api,
+        "render_request_from_intent",
+        lambda actual_intent, **kwargs: (
+            captured.update(intent=actual_intent, **kwargs) or "request"
+        ),
+    )
+
+    assert cli._render_request(args, SimpleNamespace()) == "request"
+    assert captured["intent"] is intent
+    assert captured["role"] == "guide"
+    pronunciation = captured["pronunciation"]
+    assert isinstance(pronunciation, cli.api.PronunciationOptions)
+    assert pronunciation.lexicons == ("first", "second")
+    assert pronunciation.g2lex_files == (Path("custom.g2lex"),)
+    assert pronunciation.lexicon_data_policy == "installed-only"
 
 
 def test_speak_cli_profile_role_and_structured_usage_errors(
