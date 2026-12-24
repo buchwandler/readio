@@ -469,7 +469,7 @@ def test_source_provenance_mismatch_requires_explicit_safe_convert_rebuild(
     monkeypatch.setattr(
         workflow,
         "inspect_source_provenance",
-        lambda *_args: SimpleNamespace(
+        lambda *_args, **_kwargs: SimpleNamespace(
             state="stale",
             reason="source digest changed",
             force_required=True,
@@ -801,7 +801,6 @@ def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
     )
     assert (render_completed.current, render_completed.total) == (10, 10)
 
-
     calls_after_execution = list(executed)
     reused_events: list[WorkflowEvent] = []
     reused = workflow.render_workflow(service, request, on_progress=reused_events.append)
@@ -871,7 +870,7 @@ def test_workflow_inspection_and_execution_share_pause_timing(
     monkeypatch.setattr(
         workflow,
         "inspect_source_provenance",
-        lambda *_args: SimpleNamespace(state="complete", replacement_safe=True),
+        lambda *_args, **_kwargs: SimpleNamespace(state="complete", replacement_safe=True),
     )
     monkeypatch.setattr(workflow, "resolve_workspace", lambda _root: workspace)
     monkeypatch.setattr(

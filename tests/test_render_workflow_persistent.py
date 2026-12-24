@@ -5,12 +5,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from ssmdconvert import BookConversionOptions
 
 from readio import render_workflow as workflow
 from readio.api.service import Readio
 from readio.api.types import ComposeRequest, RenderRequest
 from readio.errors import WorkflowStateError
-from readio.workspace import WorkspacePolicy, WorkspaceRef
+from readio.workspace import PreparationOptions, WorkspacePolicy, WorkspaceRef
 
 _FORMATS = {"m4b": SimpleNamespace(extension=".m4b")}
 
@@ -58,7 +59,7 @@ def _install_default_inspections(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         workflow,
         "inspect_source_provenance",
-        lambda *_args: SimpleNamespace(
+        lambda *_args, **_kwargs: SimpleNamespace(
             state="match", reason=None, replacement_safe=True, force_required=False
         ),
     )
@@ -136,6 +137,45 @@ def test_matching_persistent_bundle_reuses_conversion_and_scopes_selected_chapte
     assert plan.steps[1].action == "execute"
     assert plan.steps[2].selector == "2"
     assert plan.steps[2].action == "execute"
+
+
+def test_persistent_conversion_inspection_uses_effective_preparation_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request, _bundle = _persistent_inputs(tmp_path, monkeypatch)
+    request = replace(
+        request,
+        preparation=PreparationOptions(
+            speech_semantics="preserve",
+            spacy="lg",
+            pronunciations={"ID": "I D"},
+        ),
+    )
+    _install_default_inspections(monkeypatch)
+    captured: dict[str, object] = {}
+
+    def inspect_source_provenance(*_args: object, **kwargs: object) -> SimpleNamespace:
+        captured.update(kwargs)
+        return SimpleNamespace(
+            state="stale", reason="effective conversion settings differ", replacement_safe=True
+        )
+
+    monkeypatch.setattr(workflow, "inspect_source_provenance", inspect_source_provenance)
+    plan = Readio().inspect(request)
+    conversion_step = plan.steps[0]
+    assert conversion_step.state == "stale"
+    assert conversion_step.action == "blocked"
+    options = captured["expected_conversion_options"]
+    assert isinstance(options, BookConversionOptions)
+    assert options.chapters == "all"
+    assert options.speech.mode == "preserve"
+    assert options.speech.spacy == "lg"
+    assert dict(options.speech.pronunciations) == {"ID": "I D"}
+    assert captured["expected_pronunciations"] is None
+
+    rebuilt = Readio().inspect(replace(request, rebuild_from="convert"))
+    assert rebuilt.steps[0].action == "replace"
+    assert rebuilt.steps[0].force is True
 
 
 def test_corrupt_render_state_fails_closed_before_any_stage_runs(

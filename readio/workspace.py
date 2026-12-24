@@ -108,6 +108,47 @@ def resolve_workspace(path: str | Path) -> WorkspaceRef:
     return WorkspaceRef(root=root, kind=native.kind)
 
 
+def _preparation_pronunciations(preparation: PreparationOptions) -> dict[str, str]:
+    pronunciations: dict[str, str] = {}
+    if preparation.speech_profile is not None:
+        profile = ssmdconvert.load_speech_profile(preparation.speech_profile)
+        pronunciations.update(ssmdconvert.effective_replacements(profile))
+    pronunciations.update(preparation.pronunciations)
+    return pronunciations
+
+
+def _conversion_identity_options(
+    kind: WorkspaceKind,
+    *,
+    chapters: str,
+    language: str | None,
+    preparation: PreparationOptions,
+) -> tuple[Any, dict[str, str]]:
+    pronunciations = _preparation_pronunciations(preparation)
+    if kind == "book":
+        options = ssmdconvert.BookConversionOptions(
+            chapters=chapters,
+            language=language,
+            speech=ssmdconvert.SpeechOptions(
+                mode=preparation.speech_semantics,
+                spacy=preparation.spacy,
+                pronunciations=pronunciations,
+            ),
+        )
+    else:
+        options = ssmdconvert.DocumentConversionOptions(language=language)
+    return options, pronunciations
+
+
+def _require_conversion_identity_api() -> None:
+    if getattr(ssmdconvert, "BUNDLE_CONVERSION_IDENTITY_SCHEMA", None) != (
+        "ssmdconvert.bundle-conversion-identity.v1"
+    ):
+        raise RuntimeError(
+            "Readio requires an SSMDConvert release with settings-aware bundle identity support."
+        )
+
+
 def create_workspace(
     source: str | Path,
     request: CreateWorkspaceRequest | None = None,
@@ -127,11 +168,8 @@ def create_workspace(
         return resolve_workspace(source_path)
 
     preparation = options.preparation
-    pronunciations: dict[str, str] = {}
-    if preparation.speech_profile is not None:
-        speech_profile = ssmdconvert.load_speech_profile(preparation.speech_profile)
-        pronunciations.update(ssmdconvert.effective_replacements(speech_profile))
-    pronunciations.update(preparation.pronunciations)
+    pronunciations = _preparation_pronunciations(preparation)
+    _require_conversion_identity_api()
     result = ssmdconvert.convert_bundle(
         source_path,
         output=options.output,

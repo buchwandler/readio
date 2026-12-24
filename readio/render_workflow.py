@@ -54,6 +54,7 @@ from readio.workflow import make_workflow_plan, normalize_inspection_state, plan
 from readio.workspace import (
     CreateWorkspaceRequest,
     WorkspacePolicy,
+    _conversion_identity_options,
     resolve_workspace,
     resolve_workspace_policy,
 )
@@ -341,7 +342,25 @@ def _inspect_with_policy(
         }
     else:
         try:
-            conversion_inspection = inspect_source_provenance(resolved.source, policy.root)
+            conversion_chapters = (
+                "all"
+                if policy.mode == "persistent" and resolved.source_kind == "book"
+                else request.chapters
+            )
+            conversion_options, pronunciations = _conversion_identity_options(
+                resolved.source_kind,
+                chapters=conversion_chapters,
+                language=request.language,
+                preparation=request.preparation,
+            )
+            conversion_inspection = inspect_source_provenance(
+                resolved.source,
+                policy.root,
+                expected_conversion_options=conversion_options,
+                expected_pronunciations=(
+                    pronunciations if resolved.source_kind == "document" else None
+                ),
+            )
         except Exception as exc:  # noqa: BLE001 - fail closed on source provenance inspection errors
             conversion_inspection = {"state": "error", "error": str(exc), "reason": str(exc)}
 
@@ -730,12 +749,7 @@ def _inspection_progress(details: Mapping[str, object]) -> tuple[int | None, int
     for current_key, total_key in pairs:
         current = details.get(current_key)
         total = details.get(total_key)
-        if (
-            type(current) is int
-            and type(total) is int
-            and total > 0
-            and 0 <= current <= total
-        ):
+        if type(current) is int and type(total) is int and total > 0 and 0 <= current <= total:
             return current, total
     return None, None
 
@@ -783,6 +797,7 @@ def _emit(
             details=details,
         )
     )
+
 
 def _emit_cancellable(
     callback: Callable[[WorkflowEvent], None] | None,

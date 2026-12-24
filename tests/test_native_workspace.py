@@ -58,6 +58,17 @@ def test_create_and_resolve_document_bundle(tmp_path: Path) -> None:
     assert resolve_workspace(workspace.root) == workspace
 
 
+def test_create_requires_settings_aware_ssmdconvert(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "story.txt"
+    source.write_text("A short story.", encoding="utf-8")
+    monkeypatch.setattr(ssmdconvert, "BUNDLE_CONVERSION_IDENTITY_SCHEMA", "unsupported")
+
+    with pytest.raises(RuntimeError, match="settings-aware bundle identity support"):
+        create_workspace(source)
+
+
 def test_create_document_bundle_from_valid_ssmd_source(tmp_path: Path) -> None:
     source = tmp_path / "article.ssmd.md"
     source.write_text(
@@ -82,6 +93,32 @@ def test_create_epub_bundle_uses_manifest_kind(tmp_path: Path) -> None:
     assert workspace.root == (tmp_path / "book.ssmd-bundle").resolve()
     assert (workspace.root / "manifest.json").is_file()
     assert not (workspace.root / ".readio").exists()
+
+
+def test_source_provenance_compares_effective_book_preparation_settings(tmp_path: Path) -> None:
+    from readio.integrations.ssmdconvert import inspect_source_provenance
+
+    source = tmp_path / "book.epub"
+    _make_epub(source)
+    workspace = create_workspace(source)
+    expected = ssmdconvert.BookConversionOptions(chapters="all")
+
+    matching = inspect_source_provenance(
+        source, workspace.root, expected_conversion_options=expected
+    )
+    assert matching.state == "match"
+    assert matching.conversion_identity_state == "match"
+
+    changed = inspect_source_provenance(
+        source,
+        workspace.root,
+        expected_conversion_options=ssmdconvert.BookConversionOptions(
+            chapters="all", speech=ssmdconvert.SpeechOptions(spacy="lg")
+        ),
+    )
+    assert changed.state == "stale"
+    assert changed.conversion_identity_state == "stale"
+    assert changed.replacement_safe is True
 
 
 def test_conversion_forwards_output_and_options_to_ssmdconvert(

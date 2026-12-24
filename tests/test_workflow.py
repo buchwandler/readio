@@ -231,6 +231,7 @@ def test_normalize_workflow_progress_preserves_voicerender_occurrence_details() 
     assert "completed_count" not in event.details
     assert "total_count" not in event.details
 
+
 def test_normalize_workflow_progress_preserves_supported_voicerender_event() -> None:
     seen: list[WorkflowEvent] = []
     callback = normalize_workflow_progress("render", "voicerender", seen.append)
@@ -261,7 +262,6 @@ def test_normalize_workflow_progress_preserves_supported_voicerender_event() -> 
     assert event.details["segment_number"] == 29
     assert event.details["segment_id"] == "segment-29"
     assert "chapter_number" not in event.details
-
 
 
 @pytest.mark.parametrize(

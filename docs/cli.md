@@ -33,6 +33,9 @@ readio status --config novel.readio.toml
 
 `--rebuild-from STAGE` explicitly rebuilds a stage and downstream derived state; choices are `convert`, `compile`, `render-plan`, `render`, `compose`, and `export`. Rebuilding from `convert` while targeting a persistent bundle is explicit consent to reconvert. `--replace-output` separately allows replacing an existing final output; it is not implied by a rebuild. Unknown or unsafe specialist state fails closed rather than triggering broad deletion.
 
+Persistent bundle reuse compares effective conversion settings as well as source identity. Changed preparation settings and legacy bundles with unknown settings are stale and require an explicit rebuild from `convert`. Chapter or document edits remain unsafe to replace, including edits refreshed in bundles that record a generated-content fingerprint. Settings-aware inspection requires an SSMDConvert build with conversion-identity support; older builds fail closed rather than reuse by source identity alone.
+The declared SSMDConvert minimum will be raised with the first published version that includes this contract. Until then, an environment resolving an older version fails at the capability check.
+
 Progress and diagnostics go to stderr; `--json` keeps the structured result on stdout. `--no-progress` suppresses progress callbacks only. AudioExport is included in the core installation; `--ffmpeg PATH` and `--ffprobe PATH` select tool executables.
 
 ## Render intents
