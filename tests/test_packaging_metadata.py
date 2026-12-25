@@ -15,7 +15,7 @@ EXPECTED_DEPENDENCIES = {
     "voicerender>=0.2.16,<0.3",
     "audiocompose>=0.3.13,<0.4",
     "audioexport>=0.1.8,<0.2",
-    "ssmdconvert>=0.2.6,<0.3",
+    "ssmdconvert>=0.2.7,<0.3",
     "sounddevice>=0.4.6,<1.0",
     "tomli>=2.0; python_version < '3.11'",
 }
@@ -75,7 +75,7 @@ def test_optional_dependencies_do_not_mirror_engine_extras() -> None:
         "mcp",
     }
     assert optional["spacy"] == ["utterplan[spacy]>=0.6.19,<0.7"]
-    assert optional["documents"] == ["ssmdconvert[pdf,docx]>=0.2.6,<0.3"]
+    assert optional["documents"] == ["ssmdconvert[pdf,docx]>=0.2.7,<0.3"]
     assert optional["mcp"] == ["mcp>=1.28,<2"]
     for extra in ("kokoro", "piper", "pocket", "kitten", "supertonic", "inflect", "mimo"):
         assert optional[extra] == [f"voicerender[{extra}]>=0.2.16,<0.3"]
@@ -85,7 +85,7 @@ def test_optional_dependencies_do_not_mirror_engine_extras() -> None:
 def test_minimum_stack_ci_targets_requested_releases() -> None:
     workflow = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     for requirement in (
-        '"ssmdconvert[pdf,docx]==0.2.6"',
+        '"ssmdconvert[pdf,docx]==0.2.7"',
         '"utterplan[spacy]==0.6.19"',
         '"renderplan==0.2.1"',
         '"voicerender==0.2.16"',
