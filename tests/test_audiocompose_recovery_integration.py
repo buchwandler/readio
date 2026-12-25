@@ -185,6 +185,7 @@ def _write_successful_composition(
                 f"manifest_id = {json.dumps(manifest.manifest_id or manifest.computed_id())}",
                 f'manifest_sha256 = "sha256:{hashlib.sha256(manifest_path.read_bytes()).hexdigest()}"',
                 f'render_diagnostics_sha256 = "sha256:{hashlib.sha256(diagnostics_path.read_bytes()).hexdigest()}"',
+                'pause_credit_policy_id = "audiocompose.pause-tail-credit.v3"',
                 f"output = {json.dumps(wav_name)}",
                 'status = "written"',
             ]
