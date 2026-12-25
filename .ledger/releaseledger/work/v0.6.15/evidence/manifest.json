@@ -1,0 +1,93 @@
+{
+  "candidate_count": 4,
+  "candidates": [
+    {
+      "additions": 201,
+      "deletions": 14,
+      "patch_file": "3231730843cb2bfb94b127bd84598043ca22e4a6.patch",
+      "patch_sha256": "e772fa73f9ca8ba0aa84d22efaf95bedba2341c755c977afa7172c139a8c260d",
+      "paths": [
+        "docs/api.md",
+        "readio/render_workflow.py",
+        "tests/test_render_workflow.py",
+        "tests/test_workflow.py"
+      ],
+      "sha": "3231730843cb2bfb94b127bd84598043ca22e4a6",
+      "short_sha": "3231730",
+      "source_ref": "git:3231730843cb2bfb94b127bd84598043ca22e4a6"
+    },
+    {
+      "additions": 173,
+      "deletions": 22,
+      "patch_file": "f829b7d94a3a12c569e0872c3fc603254aa1ea31.patch",
+      "patch_sha256": "a01291275af5fcd7f36cb7da50a89bb23002a75d6a1fba75463608908bed6ea2",
+      "paths": [
+        "docs/api.md",
+        "docs/cli.md",
+        "readio/integrations/ssmdconvert.py",
+        "readio/render_workflow.py",
+        "readio/workspace.py",
+        "tests/test_native_workspace.py",
+        "tests/test_render_workflow.py",
+        "tests/test_render_workflow_persistent.py",
+        "tests/test_workflow.py"
+      ],
+      "sha": "f829b7d94a3a12c569e0872c3fc603254aa1ea31",
+      "short_sha": "f829b7d",
+      "source_ref": "git:f829b7d94a3a12c569e0872c3fc603254aa1ea31"
+    },
+    {
+      "additions": 1848,
+      "deletions": 99,
+      "patch_file": "e48e4bbaf3d59385c267bf550d9ea8679365e5a9.patch",
+      "patch_sha256": "5c96d49eb9092d98b7dfa74667f2589e017834bd8f12f4b7f3c6222dccfaab79",
+      "paths": [
+        ".github/workflows/audio-e2e.yml",
+        ".github/workflows/tests.yml",
+        "docs/api.md",
+        "docs/cli.md",
+        "pyproject.toml",
+        "readio/api/__init__.py",
+        "readio/api/service.py",
+        "readio/api/types.py",
+        "readio/cli.py",
+        "readio/cli_control.py",
+        "readio/integrations/voicerender.py",
+        "readio/profiles.py",
+        "readio/render_workflow.py",
+        "readio/speech.py",
+        "tests/test_cli_control.py",
+        "tests/test_control_api.py",
+        "tests/test_intent_request_bridge.py",
+        "tests/test_packaging_metadata.py",
+        "tests/test_pronunciation_api.py",
+        "tests/test_pronunciation_options.py",
+        "tests/test_render_workflow.py",
+        "tests/test_render_workflow_persistent.py",
+        "tests/test_speech.py"
+      ],
+      "sha": "e48e4bbaf3d59385c267bf550d9ea8679365e5a9",
+      "short_sha": "e48e4bb",
+      "source_ref": "git:e48e4bbaf3d59385c267bf550d9ea8679365e5a9"
+    },
+    {
+      "additions": 1,
+      "deletions": 0,
+      "patch_file": "341d92f031df1d1892790f5e61e1a501054e3e78.patch",
+      "patch_sha256": "80c0c34476d810d5edf3d391ab036d87c91391b4186828af317eda585b083efa",
+      "paths": ["tests/test_audiocompose_recovery_integration.py"],
+      "sha": "341d92f031df1d1892790f5e61e1a501054e3e78",
+      "short_sha": "341d92f",
+      "source_ref": "git:341d92f031df1d1892790f5e61e1a501054e3e78"
+    }
+  ],
+  "git_base_ref": "b242ef5c54c033b3a307eb1671524b60f8617d17",
+  "git_base_sha": "b242ef5c54c033b3a307eb1671524b60f8617d17",
+  "git_head_ref": "341d92f031df1d1892790f5e61e1a501054e3e78",
+  "git_head_sha": "341d92f031df1d1892790f5e61e1a501054e3e78",
+  "git_object_format": "sha1",
+  "include_merges": "nontrivial",
+  "object_type": "git_evidence_manifest",
+  "release_version": "v0.6.15",
+  "schema_version": 1
+}

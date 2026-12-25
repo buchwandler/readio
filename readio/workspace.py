@@ -126,7 +126,7 @@ def _conversion_identity_options(
 ) -> tuple[Any, dict[str, str]]:
     pronunciations = _preparation_pronunciations(preparation)
     if kind == "book":
-        options = ssmdconvert.BookConversionOptions(
+        options: Any = ssmdconvert.BookConversionOptions(
             chapters=chapters,
             language=language,
             speech=ssmdconvert.SpeechOptions(

@@ -56,6 +56,7 @@ from readio.progress import (
 from readio.workflow import make_workflow_plan, normalize_inspection_state, plan_workflow_step
 from readio.workspace import (
     CreateWorkspaceRequest,
+    WorkspaceKind,
     WorkspacePolicy,
     _conversion_identity_options,
     resolve_workspace,
@@ -86,7 +87,7 @@ class _ResolvedRender:
     source: Path
     profile: Path
     policy: WorkspacePolicy
-    source_kind: str
+    source_kind: WorkspaceKind
     format: str
     output: Path
     expected_extension: str

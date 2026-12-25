@@ -1,0 +1,308 @@
+ docs/api.md                   |  3 +-
+ readio/render_workflow.py     | 81 ++++++++++++++++++++++++++++++-----
+ tests/test_render_workflow.py | 98 ++++++++++++++++++++++++++++++++++++++++++-
+ tests/test_workflow.py        | 33 +++++++++++++++
+ 4 files changed, 201 insertions(+), 14 deletions(-)
+
+diff --git a/docs/api.md b/docs/api.md
+index b43e678..f1efcd3 100644
+--- a/docs/api.md
++++ b/docs/api.md
+@@ -162,9 +162,8 @@ print(result.output, result.workspace_mode, result.variant)
+
+ The returned `WorkflowPlan` contains the source, workspace mode/path, selected variant and output, planned steps, and warnings. `RenderResult` reports the final output, workspace mode, exact variant, executed/reused workflow stages, and warnings. Normalized `WorkflowEvent` progress is available through the `on_progress` callback.
+
+-`on_progress` callbacks run synchronously. An executed stage emits `stage.started`, zero or more normalized specialist events, then `stage.completed`. A reused stage emits only `stage.reused` and does not call its specialist operation. Progress events preserve specialist `current` and `total` counters, `kind`, and `elapsed_seconds` when supplied. VoiceRender `completed_count` and `total_count` map to Readio `current` and `total`. Occurrence identifiers, related counts, and `eta_seconds` / `eta_confidence` remain in `WorkflowEvent.details`; ETA is not promoted to a stable Readio event field. A non-empty VoiceRender `error_message` becomes the event message for failure events, not successful progress events. Additional data is available in `WorkflowEvent.details`; chapter identifiers are normalized to `chapter_id`, `chapter_number`, and `chapter_title` when the event is clearly chapter-scoped. Generic counters are not chapter numbers.
++`on_progress` callbacks run synchronously. An executed stage emits `stage.started`, zero or more normalized specialist events, then `stage.completed`. A reused stage emits only `stage.reused` and does not call its specialist operation. Lifecycle events preserve safely normalized `WorkflowStep.details` and may include inspection-derived, stage-scoped counters. For a normal execute action, `stage.started` reports a valid inspection counter pair when available; a forced replacement starts at `0/total` when the total is trustworthy. Reused and completed stages report `total/total` when a valid total is available. Readio accepts only integer counter pairs from `current`/`total`, `completed`/`total`, or `completed_units`/`total_units`; missing counters do not mean zero and totals are never inferred from list lengths. Specialist callbacks may omit counters. VoiceRender `completed_count` and `total_count` map to Readio `current` and `total`; occurrence identifiers, related counts, and `eta_seconds` / `eta_confidence` remain in `WorkflowEvent.details`. A non-empty VoiceRender `error_message` becomes the event message for failure events, not successful progress events. Chapter identifiers are normalized to `chapter_id`, `chapter_number`, and `chapter_title` only when the event explicitly identifies a chapter. Generic counters and segment numbers are never chapter numbers. Readio does not synthesize whole-workflow timing or ETA; frontends may estimate stage ETA from valid advancing counters and their own monotonic clock. AudioExport's public `export_bundle` API has no progress callback, so export has no intermediate counters or current-stage ETA. Consumers may track their own total wall-clock time around `render()`.
+
+-Readio does not synthesize workflow timing or ETA. AudioExport's public `export_bundle` API has no progress callback, so export has no intermediate counters or current-stage ETA. Consumers may still track their own total wall-clock time around `render()`.
+
+ ## Source preparation, projection, and spaCy resources
+
+diff --git a/readio/render_workflow.py b/readio/render_workflow.py
+index e950af3..82d7eed 100644
+--- a/readio/render_workflow.py
++++ b/readio/render_workflow.py
+@@ -4,6 +4,7 @@ from __future__ import annotations
+
+ from collections.abc import Callable, Mapping
+ from dataclasses import dataclass, replace
++from enum import Enum
+ from pathlib import Path
+ from tempfile import TemporaryDirectory
+ from time import perf_counter
+@@ -706,24 +707,82 @@ def _raise_if_blocked(plan: WorkflowPlan) -> None:
+     )
+
+
++def _plain_detail(value: object) -> object:
++    if isinstance(value, Enum):
++        return value.value
++    if isinstance(value, Path):
++        return str(value)
++    if value is None or isinstance(value, (str, int, float, bool)):
++        return value
++    if isinstance(value, Mapping):
++        return {str(key): _plain_detail(item) for key, item in value.items()}
++    if isinstance(value, (tuple, list)):
++        return [_plain_detail(item) for item in value]
++    return f"<{type(value).__name__}>"
++
++
++def _inspection_progress(details: Mapping[str, object]) -> tuple[int | None, int | None]:
++    pairs = (
++        ("current", "total"),
++        ("completed", "total"),
++        ("completed_units", "total_units"),
++    )
++    for current_key, total_key in pairs:
++        current = details.get(current_key)
++        total = details.get(total_key)
++        if (
++            type(current) is int
++            and type(total) is int
++            and total > 0
++            and 0 <= current <= total
++        ):
++            return current, total
++    return None, None
++
++
++def _inspection_total(details: Mapping[str, object]) -> int | None:
++    for total_key in ("total", "total_units"):
++        total = details.get(total_key)
++        if type(total) is int and total > 0:
++            return total
++    return None
++
++
+ def _emit(
+     callback: Callable[[WorkflowEvent], None] | None,
+     stage: WorkflowStage,
+     kind: str,
+     step: Any,
+ ) -> None:
+-    if callback is not None:
+-        callback(
+-            WorkflowEvent(
+-                stage=stage,
+-                kind=kind,
+-                package=step.package,
+-                selector=step.selector,
+-                message=step.reason,
+-                details={"action": step.action, "state": step.state},
+-            )
+-        )
++    if callback is None:
++        return
++
++    raw_details = getattr(step, "details", {})
++    if not isinstance(raw_details, Mapping):
++        raw_details = {}
++    details = {str(key): _plain_detail(value) for key, value in raw_details.items()}
++    details.update(action=step.action, state=step.state)
+
++    current, total = _inspection_progress(raw_details)
++    if kind == "stage.started" and step.force:
++        total = _inspection_total(raw_details)
++        current = 0 if total is not None else None
++    elif kind in {"stage.reused", "stage.completed"}:
++        total = _inspection_total(raw_details)
++        current = total
++
++    callback(
++        WorkflowEvent(
++            stage=stage,
++            kind=kind,
++            package=step.package,
++            selector=step.selector,
++            current=current,
++            total=total,
++            message=step.reason,
++            details=details,
++        )
++    )
+
+ def _emit_cancellable(
+     callback: Callable[[WorkflowEvent], None] | None,
+diff --git a/tests/test_render_workflow.py b/tests/test_render_workflow.py
+index 2efa209..4f5ad3a 100644
+--- a/tests/test_render_workflow.py
++++ b/tests/test_render_workflow.py
+@@ -542,6 +542,74 @@ def test_temporary_workspace_is_removed_when_conversion_fails(
+     assert not (tmp_path / "result.mp3").exists()
+
+
++@pytest.mark.parametrize(
++    ("kind", "action", "force", "expected_current"),
++    (
++        ("stage.started", "execute", False, 3),
++        ("stage.started", "replace", True, 0),
++        ("stage.reused", "reuse", False, 10),
++        ("stage.completed", "execute", False, 10),
++    ),
++)
++def test_lifecycle_events_include_safe_inspection_details_and_progress(
++    kind: str, action: str, force: bool, expected_current: int
++) -> None:
++    from enum import Enum
++
++    class InspectionState(Enum):
++        PARTIAL = "partial"
++
++    details = {
++        "current": 3,
++        "total": 10,
++        "completed_units": 4,
++        "total_units": 12,
++        "action": "specialist action",
++        "state": "specialist state",
++        "path": Path("render-diagnostics.json"),
++        "opaque": object(),
++        "nested": {"state": InspectionState.PARTIAL},
++    }
++    step = WorkflowStep(
++        stage="render",
++        package="voicerender",
++        action=action,
++        selector="chapter-2",
++        reason="Inspection summary",
++        force=force,
++        state="partial",
++        details=details,
++    )
++    events: list[WorkflowEvent] = []
++
++    workflow._emit(events.append, "render", kind, step)
++
++    event = events[0]
++    assert (event.current, event.total) == (expected_current, 10)
++    assert event.details["action"] == action
++    assert event.details["state"] == "partial"
++    assert event.details["path"] == "render-diagnostics.json"
++    assert event.details["opaque"] == "<object>"
++    assert event.details["nested"] == {"state": "partial"}
++
++
++def test_inspection_progress_rejects_invalid_counter_pairs() -> None:
++    for details in (
++        {"current": -1, "total": 10},
++        {"current": 11, "total": 10},
++        {"current": 1, "total": 0},
++        {"current": True, "total": 10},
++        {"current": 1, "total": False},
++        {"current": "1", "total": 10},
++    ):
++        assert workflow._inspection_progress(details) == (None, None)
++
++    assert workflow._inspection_progress(
++        {"current": True, "total": 10, "completed_units": 3, "total_units": 10}
++    ) == (3, 10)
++    assert workflow._inspection_total({"total_units": 10}) == 10
++
++
+ def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+ ) -> None:
+@@ -564,7 +632,15 @@ def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
+                 selector="all",
+                 reason="fake specialist state",
+                 state="complete" if stage in executed else "not_started",
+-                details={},
++                details=(
++                    {
++                        "completed_units": 3,
++                        "total_units": 10,
++                        "artifact": Path("render-report.json"),
++                    }
++                    if stage == "render"
++                    else {}
++                ),
+             )
+             for stage in workflow._STAGE_ORDER
+         )
+@@ -709,6 +785,23 @@ def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
+         event.package == workflow._STAGE_PACKAGES[event.stage] for event in specialist_events
+     )
+
++    render_started = next(
++        event
++        for event in progress_events
++        if event.stage == "render" and event.kind == "stage.started"
++    )
++    assert (render_started.current, render_started.total) == (3, 10)
++    assert render_started.details["artifact"] == "render-report.json"
++    assert render_started.details["action"] == "execute"
++
++    render_completed = next(
++        event
++        for event in progress_events
++        if event.stage == "render" and event.kind == "stage.completed"
++    )
++    assert (render_completed.current, render_completed.total) == (10, 10)
++
++
+     calls_after_execution = list(executed)
+     reused_events: list[WorkflowEvent] = []
+     reused = workflow.render_workflow(service, request, on_progress=reused_events.append)
+@@ -719,6 +812,9 @@ def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
+         (stage, "stage.reused") for stage in workflow._STAGE_ORDER
+     ]
+
++    render_reused = next(event for event in reused_events if event.stage == "render")
++    assert (render_reused.current, render_reused.total) == (10, 10)
++
+
+ @pytest.mark.parametrize("pause_timing", ["fixed", "natural", "engaging"])
+ def test_projection_options_and_render_plan_request_validate_pause_timing(
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+index 1cc1caf..6ada6e5 100644
+--- a/tests/test_workflow.py
++++ b/tests/test_workflow.py
+@@ -5,6 +5,7 @@ from pathlib import Path
+ from types import SimpleNamespace
+
+ import pytest
++from voicerender import RenderEvent, RenderEventKind
+
+ from readio.api.types import PipelineEvent, WorkflowEvent
+ from readio.errors import (
+@@ -230,6 +231,38 @@ def test_normalize_workflow_progress_preserves_voicerender_occurrence_details()
+     assert "completed_count" not in event.details
+     assert "total_count" not in event.details
+
++def test_normalize_workflow_progress_preserves_supported_voicerender_event() -> None:
++    seen: list[WorkflowEvent] = []
++    callback = normalize_workflow_progress("render", "voicerender", seen.append)
++    assert callback is not None
++
++    callback(
++        RenderEvent(
++            kind=RenderEventKind.SEGMENT_RENDERED,
++            engine="kokoro",
++            status="rendered",
++            chapter_id="chapter-7",
++            chapter_index=7,
++            chapter_count=13,
++            segment_number=29,
++            segment_id="segment-29",
++            completed_count=29,
++            total_count=266,
++            elapsed_seconds=123.0,
++        )
++    )
++
++    event = seen[0]
++    assert (event.current, event.total) == (29, 266)
++    assert event.elapsed_seconds == 123.0
++    assert event.details["chapter_id"] == "chapter-7"
++    assert event.details["chapter_index"] == 7
++    assert event.details["chapter_count"] == 13
++    assert event.details["segment_number"] == 29
++    assert event.details["segment_id"] == "segment-29"
++    assert "chapter_number" not in event.details
++
++
+
+ @pytest.mark.parametrize(
+     ("kind", "status"),

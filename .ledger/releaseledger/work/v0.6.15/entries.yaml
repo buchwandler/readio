@@ -1,0 +1,84 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: v0.6.15
+git_base_ref: b242ef5c54c033b3a307eb1671524b60f8617d17
+git_base_sha: b242ef5c54c033b3a307eb1671524b60f8617d17
+git_head_ref: 341d92f031df1d1892790f5e61e1a501054e3e78
+git_head_sha: 341d92f031df1d1892790f5e61e1a501054e3e78
+git_object_format: sha1
+include_merges: nontrivial
+entries:
+  - kind: changed
+    summary: Changed workflow lifecycle events to include validated stage progress and normalized inspection details
+    status: accepted
+    source_refs:
+      - git:3231730843cb2bfb94b127bd84598043ca22e4a6
+    paths:
+      - docs/api.md
+      - readio/render_workflow.py
+      - tests/test_render_workflow.py
+      - tests/test_workflow.py
+    sources:
+      - git:3231730843cb2bfb94b127bd84598043ca22e4a6
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"
+  - kind: changed
+    summary: Changed persistent bundle reuse to check conversion settings and protect edited content from replacement
+    status: accepted
+    source_refs:
+      - git:f829b7d94a3a12c569e0872c3fc603254aa1ea31
+    paths:
+      - docs/api.md
+      - docs/cli.md
+      - readio/integrations/ssmdconvert.py
+      - readio/render_workflow.py
+      - readio/workspace.py
+      - tests/test_native_workspace.py
+      - tests/test_render_workflow.py
+      - tests/test_render_workflow_persistent.py
+      - tests/test_workflow.py
+    sources:
+      - git:f829b7d94a3a12c569e0872c3fc603254aa1ea31
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"
+  - kind: added
+    summary: Added named lexicons and local G2Lex pronunciation files for speech, profiles and rendering
+    status: accepted
+    source_refs:
+      - git:e48e4bbaf3d59385c267bf550d9ea8679365e5a9
+    paths:
+      - .github/workflows/audio-e2e.yml
+      - .github/workflows/tests.yml
+      - docs/api.md
+      - docs/cli.md
+      - pyproject.toml
+      - readio/api/__init__.py
+      - readio/api/service.py
+      - readio/api/types.py
+      - readio/cli.py
+      - readio/cli_control.py
+      - readio/integrations/voicerender.py
+      - readio/profiles.py
+      - readio/render_workflow.py
+      - readio/speech.py
+      - tests/test_cli_control.py
+      - tests/test_control_api.py
+      - tests/test_intent_request_bridge.py
+      - tests/test_packaging_metadata.py
+      - tests/test_pronunciation_api.py
+      - tests/test_pronunciation_options.py
+      - tests/test_render_workflow.py
+      - tests/test_render_workflow_persistent.py
+      - tests/test_speech.py
+    sources:
+      - git:e48e4bbaf3d59385c267bf550d9ea8679365e5a9
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"

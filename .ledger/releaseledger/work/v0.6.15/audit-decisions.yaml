@@ -1,0 +1,78 @@
+rows:
+  - sha: 3231730843cb2bfb94b127bd84598043ca22e4a6
+    inspected: true
+    inspected_paths:
+      - docs/api.md
+      - readio/render_workflow.py
+      - tests/test_render_workflow.py
+      - tests/test_workflow.py
+    observed_behavior: Workflow lifecycle events expose validated stage progress and normalized inspection details.
+    public_impact: public
+    decision: accepted
+    target_entry_key: null
+    target_entry_id: null
+    notes: ""
+    stale: false
+  - sha: f829b7d94a3a12c569e0872c3fc603254aa1ea31
+    inspected: true
+    inspected_paths:
+      - docs/api.md
+      - docs/cli.md
+      - readio/integrations/ssmdconvert.py
+      - readio/render_workflow.py
+      - readio/workspace.py
+      - tests/test_native_workspace.py
+      - tests/test_render_workflow.py
+      - tests/test_render_workflow_persistent.py
+      - tests/test_workflow.py
+    observed_behavior: Persistent bundle reuse checks effective conversion settings and protects edited content; conversion requires settings-aware SSMDConvert.
+    public_impact: public
+    decision: accepted
+    target_entry_key: null
+    target_entry_id: null
+    notes: ""
+    stale: false
+  - sha: e48e4bbaf3d59385c267bf550d9ea8679365e5a9
+    inspected: true
+    inspected_paths:
+      - .github/workflows/audio-e2e.yml
+      - .github/workflows/tests.yml
+      - docs/api.md
+      - docs/cli.md
+      - pyproject.toml
+      - readio/api/__init__.py
+      - readio/api/service.py
+      - readio/api/types.py
+      - readio/cli.py
+      - readio/cli_control.py
+      - readio/integrations/voicerender.py
+      - readio/profiles.py
+      - readio/render_workflow.py
+      - readio/speech.py
+      - tests/test_cli_control.py
+      - tests/test_control_api.py
+      - tests/test_intent_request_bridge.py
+      - tests/test_packaging_metadata.py
+      - tests/test_pronunciation_api.py
+      - tests/test_pronunciation_options.py
+      - tests/test_render_workflow.py
+      - tests/test_render_workflow_persistent.py
+      - tests/test_speech.py
+    observed_behavior: Pronunciation selectors and local G2Lex files are supported in speech, profiles, render workflows and lexicon discovery.
+    public_impact: public
+    decision: accepted
+    target_entry_key: null
+    target_entry_id: null
+    notes: ""
+    stale: false
+  - sha: 341d92f031df1d1892790f5e61e1a501054e3e78
+    inspected: true
+    inspected_paths:
+      - tests/test_audiocompose_recovery_integration.py
+    observed_behavior: Recovery test fixture records the AudioCompose pause credit policy expected by current inspections.
+    public_impact: internal
+    decision: internal
+    target_entry_key: null
+    target_entry_id: null
+    notes: ""
+    stale: false

@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -745,7 +745,7 @@ def speak(
     cancellation: CancellationToken | None = None,
 ) -> SpeakResult:
     """Speak text semantically, while retaining the transitional function-call form."""
-    from readio.api.types import PronunciationOptions, SpeakRequest
+    from readio.api.types import PronunciationDataPolicy, PronunciationOptions, SpeakRequest
 
     if isinstance(request, str):
         request = SpeakRequest(
@@ -761,9 +761,9 @@ def speak(
             offline=offline,
             refresh=refresh,
             pronunciation=PronunciationOptions(
-                lexicons=lexicons,
-                g2lex_files=g2lex_files,
-                lexicon_data_policy=lexicon_data_policy,
+                lexicons=cast(tuple[str, ...] | None, lexicons),
+                g2lex_files=cast(tuple[object, ...] | None, g2lex_files),
+                lexicon_data_policy=cast(PronunciationDataPolicy | None, lexicon_data_policy),
             ),
         )
     elif (

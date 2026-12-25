@@ -1,0 +1,110 @@
+schema_version: 1
+object_type: commit_audit_sheet
+versioning:
+  schema_version: 1
+  revision: 1
+release_version: v0.6.15
+git_base_ref: v0.6.14
+git_base_sha: b242ef5c54c033b3a307eb1671524b60f8617d17
+git_head_ref: HEAD
+git_head_sha: 341d92f031df1d1892790f5e61e1a501054e3e78
+git_range: b242ef5c54c033b3a307eb1671524b60f8617d17..341d92f031df1d1892790f5e61e1a501054e3e78
+commit_count: 4
+rows:
+  - sha: 3231730843cb2bfb94b127bd84598043ca22e4a6
+    source_ref: git:3231730843cb2bfb94b127bd84598043ca22e4a6
+    short_sha: "3231730"
+    changed_paths:
+      - docs/api.md
+      - readio/render_workflow.py
+      - tests/test_render_workflow.py
+      - tests/test_workflow.py
+    stats:
+      files_changed: 4
+      insertions: 201
+      deletions: 14
+    inspected: false
+    inspected_paths: []
+    observed_behavior: ""
+    public_impact: unknown
+    decision: needs_review
+    stale: false
+    evidence_subject: "feat: render workflow"
+  - sha: f829b7d94a3a12c569e0872c3fc603254aa1ea31
+    source_ref: git:f829b7d94a3a12c569e0872c3fc603254aa1ea31
+    short_sha: f829b7d
+    changed_paths:
+      - docs/api.md
+      - docs/cli.md
+      - readio/integrations/ssmdconvert.py
+      - readio/render_workflow.py
+      - readio/workspace.py
+      - tests/test_native_workspace.py
+      - tests/test_render_workflow.py
+      - tests/test_render_workflow_persistent.py
+      - tests/test_workflow.py
+    stats:
+      files_changed: 9
+      insertions: 173
+      deletions: 22
+    inspected: false
+    inspected_paths: []
+    observed_behavior: ""
+    public_impact: unknown
+    decision: needs_review
+    stale: false
+    evidence_subject: "feat: render workflow improved"
+  - sha: e48e4bbaf3d59385c267bf550d9ea8679365e5a9
+    source_ref: git:e48e4bbaf3d59385c267bf550d9ea8679365e5a9
+    short_sha: e48e4bb
+    changed_paths:
+      - .github/workflows/audio-e2e.yml
+      - .github/workflows/tests.yml
+      - docs/api.md
+      - docs/cli.md
+      - pyproject.toml
+      - readio/api/__init__.py
+      - readio/api/service.py
+      - readio/api/types.py
+      - readio/cli.py
+      - readio/cli_control.py
+      - readio/integrations/voicerender.py
+      - readio/profiles.py
+      - readio/render_workflow.py
+      - readio/speech.py
+      - tests/test_cli_control.py
+      - tests/test_control_api.py
+      - tests/test_intent_request_bridge.py
+      - tests/test_packaging_metadata.py
+      - tests/test_pronunciation_api.py
+      - tests/test_pronunciation_options.py
+      - tests/test_render_workflow.py
+      - tests/test_render_workflow_persistent.py
+      - tests/test_speech.py
+    stats:
+      files_changed: 23
+      insertions: 1848
+      deletions: 99
+    inspected: false
+    inspected_paths: []
+    observed_behavior: ""
+    public_impact: unknown
+    decision: needs_review
+    stale: false
+    evidence_subject: "feat: add g2lex support"
+  - sha: 341d92f031df1d1892790f5e61e1a501054e3e78
+    source_ref: git:341d92f031df1d1892790f5e61e1a501054e3e78
+    short_sha: 341d92f
+    changed_paths:
+      - tests/test_audiocompose_recovery_integration.py
+    stats:
+      files_changed: 1
+      insertions: 1
+      deletions: 0
+    inspected: false
+    inspected_paths: []
+    observed_behavior: ""
+    public_impact: unknown
+    decision: needs_review
+    stale: false
+    evidence_subject: "chore: fix pytest"

@@ -1,0 +1,389 @@
+ docs/api.md                              |  1 -
+ docs/cli.md                              |  3 ++
+ readio/integrations/ssmdconvert.py       | 26 +++++++++++++++--
+ readio/render_workflow.py                | 29 ++++++++++++++-----
+ readio/workspace.py                      | 48 ++++++++++++++++++++++++++++----
+ tests/test_native_workspace.py           | 37 ++++++++++++++++++++++++
+ tests/test_render_workflow.py            |  5 ++--
+ tests/test_render_workflow_persistent.py | 44 +++++++++++++++++++++++++++--
+ tests/test_workflow.py                   |  2 +-
+ 9 files changed, 173 insertions(+), 22 deletions(-)
+
+diff --git a/docs/api.md b/docs/api.md
+index f1efcd3..dbf623e 100644
+--- a/docs/api.md
++++ b/docs/api.md
+@@ -164,7 +164,6 @@ The returned `WorkflowPlan` contains the source, workspace mode/path, selected v
+
+ `on_progress` callbacks run synchronously. An executed stage emits `stage.started`, zero or more normalized specialist events, then `stage.completed`. A reused stage emits only `stage.reused` and does not call its specialist operation. Lifecycle events preserve safely normalized `WorkflowStep.details` and may include inspection-derived, stage-scoped counters. For a normal execute action, `stage.started` reports a valid inspection counter pair when available; a forced replacement starts at `0/total` when the total is trustworthy. Reused and completed stages report `total/total` when a valid total is available. Readio accepts only integer counter pairs from `current`/`total`, `completed`/`total`, or `completed_units`/`total_units`; missing counters do not mean zero and totals are never inferred from list lengths. Specialist callbacks may omit counters. VoiceRender `completed_count` and `total_count` map to Readio `current` and `total`; occurrence identifiers, related counts, and `eta_seconds` / `eta_confidence` remain in `WorkflowEvent.details`. A non-empty VoiceRender `error_message` becomes the event message for failure events, not successful progress events. Chapter identifiers are normalized to `chapter_id`, `chapter_number`, and `chapter_title` only when the event explicitly identifies a chapter. Generic counters and segment numbers are never chapter numbers. Readio does not synthesize whole-workflow timing or ETA; frontends may estimate stage ETA from valid advancing counters and their own monotonic clock. AudioExport's public `export_bundle` API has no progress callback, so export has no intermediate counters or current-stage ETA. Consumers may track their own total wall-clock time around `render()`.
+
+-
+ ## Source preparation, projection, and spaCy resources
+
+ `PreparationOptions` configures SSMDConvert conversion. Select a speech profile explicitly; SSMDConvert loads and validates it and applies its own replacement precedence. A concrete preparation spaCy tier is also applied to UtterPlan planning. `ProjectionOptions.pause_timing` selects `fixed`, `natural`, or `engaging` RenderPlan projection timing. It does not configure AudioCompose pause policy.
+diff --git a/docs/cli.md b/docs/cli.md
+index 4662bc4..e339137 100644
+--- a/docs/cli.md
++++ b/docs/cli.md
+@@ -33,6 +33,9 @@ readio status --config novel.readio.toml
+
+ `--rebuild-from STAGE` explicitly rebuilds a stage and downstream derived state; choices are `convert`, `compile`, `render-plan`, `render`, `compose`, and `export`. Rebuilding from `convert` while targeting a persistent bundle is explicit consent to reconvert. `--replace-output` separately allows replacing an existing final output; it is not implied by a rebuild. Unknown or unsafe specialist state fails closed rather than triggering broad deletion.
+
++Persistent bundle reuse compares effective conversion settings as well as source identity. Changed preparation settings and legacy bundles with unknown settings are stale and require an explicit rebuild from `convert`. Chapter or document edits remain unsafe to replace, including edits refreshed in bundles that record a generated-content fingerprint. Settings-aware inspection requires an SSMDConvert build with conversion-identity support; older builds fail closed rather than reuse by source identity alone.
++The declared SSMDConvert minimum will be raised with the first published version that includes this contract. Until then, an environment resolving an older version fails at the capability check.
++
+ Progress and diagnostics go to stderr; `--json` keeps the structured result on stdout. `--no-progress` suppresses progress callbacks only. AudioExport is included in the core installation; `--ffmpeg PATH` and `--ffprobe PATH` select tool executables.
+
+ ## Render intents
+diff --git a/readio/integrations/ssmdconvert.py b/readio/integrations/ssmdconvert.py
+index 1dff9b0..15341a2 100644
+--- a/readio/integrations/ssmdconvert.py
++++ b/readio/integrations/ssmdconvert.py
+@@ -2,6 +2,7 @@
+
+ from __future__ import annotations
+
++from collections.abc import Mapping
+ from pathlib import Path
+ from typing import Any
+
+@@ -13,11 +14,30 @@ def inspect_source(source: str | Path) -> Any:
+     return ssmdconvert.inspect_bundle_source(source)
+
+
+-def inspect_source_provenance(source: str | Path, bundle: str | Path) -> Any:
+-    """Compare source identity with an existing bundle through SSMDConvert."""
++def inspect_source_provenance(
++    source: str | Path,
++    bundle: str | Path,
++    *,
++    expected_conversion_options: Any | None = None,
++    expected_pronunciations: Mapping[str, str] | None = None,
++) -> Any:
++    """Compare source and effective conversion settings through SSMDConvert."""
+     inspector = getattr(ssmdconvert, "inspect_bundle_source_provenance", None)
+     if not callable(inspector):
+         raise TypeError(
+             "This SSMDConvert version does not expose read-only source provenance inspection."
+         )
+-    return inspector(source, bundle)
++    if expected_conversion_options is None:
++        return inspector(source, bundle)
++    if getattr(ssmdconvert, "BUNDLE_CONVERSION_IDENTITY_SCHEMA", None) != (
++        "ssmdconvert.bundle-conversion-identity.v1"
++    ):
++        raise TypeError(
++            "This SSMDConvert version does not expose settings-aware bundle identity inspection."
++        )
++    return inspector(
++        source,
++        bundle,
++        expected_conversion_options=expected_conversion_options,
++        expected_pronunciations=expected_pronunciations,
++    )
+diff --git a/readio/render_workflow.py b/readio/render_workflow.py
+index 82d7eed..f2e8b1e 100644
+--- a/readio/render_workflow.py
++++ b/readio/render_workflow.py
+@@ -54,6 +54,7 @@ from readio.workflow import make_workflow_plan, normalize_inspection_state, plan
+ from readio.workspace import (
+     CreateWorkspaceRequest,
+     WorkspacePolicy,
++    _conversion_identity_options,
+     resolve_workspace,
+     resolve_workspace_policy,
+ )
+@@ -341,7 +342,25 @@ def _inspect_with_policy(
+         }
+     else:
+         try:
+-            conversion_inspection = inspect_source_provenance(resolved.source, policy.root)
++            conversion_chapters = (
++                "all"
++                if policy.mode == "persistent" and resolved.source_kind == "book"
++                else request.chapters
++            )
++            conversion_options, pronunciations = _conversion_identity_options(
++                resolved.source_kind,
++                chapters=conversion_chapters,
++                language=request.language,
++                preparation=request.preparation,
++            )
++            conversion_inspection = inspect_source_provenance(
++                resolved.source,
++                policy.root,
++                expected_conversion_options=conversion_options,
++                expected_pronunciations=(
++                    pronunciations if resolved.source_kind == "document" else None
++                ),
++            )
+         except Exception as exc:  # noqa: BLE001 - fail closed on source provenance inspection errors
+             conversion_inspection = {"state": "error", "error": str(exc), "reason": str(exc)}
+
+@@ -730,12 +749,7 @@ def _inspection_progress(details: Mapping[str, object]) -> tuple[int | None, int
+     for current_key, total_key in pairs:
+         current = details.get(current_key)
+         total = details.get(total_key)
+-        if (
+-            type(current) is int
+-            and type(total) is int
+-            and total > 0
+-            and 0 <= current <= total
+-        ):
++        if type(current) is int and type(total) is int and total > 0 and 0 <= current <= total:
+             return current, total
+     return None, None
+
+@@ -784,6 +798,7 @@ def _emit(
+         )
+     )
+
++
+ def _emit_cancellable(
+     callback: Callable[[WorkflowEvent], None] | None,
+     stage: WorkflowStage,
+diff --git a/readio/workspace.py b/readio/workspace.py
+index 1bddc14..266241d 100644
+--- a/readio/workspace.py
++++ b/readio/workspace.py
+@@ -108,6 +108,47 @@ def resolve_workspace(path: str | Path) -> WorkspaceRef:
+     return WorkspaceRef(root=root, kind=native.kind)
+
+
++def _preparation_pronunciations(preparation: PreparationOptions) -> dict[str, str]:
++    pronunciations: dict[str, str] = {}
++    if preparation.speech_profile is not None:
++        profile = ssmdconvert.load_speech_profile(preparation.speech_profile)
++        pronunciations.update(ssmdconvert.effective_replacements(profile))
++    pronunciations.update(preparation.pronunciations)
++    return pronunciations
++
++
++def _conversion_identity_options(
++    kind: WorkspaceKind,
++    *,
++    chapters: str,
++    language: str | None,
++    preparation: PreparationOptions,
++) -> tuple[Any, dict[str, str]]:
++    pronunciations = _preparation_pronunciations(preparation)
++    if kind == "book":
++        options = ssmdconvert.BookConversionOptions(
++            chapters=chapters,
++            language=language,
++            speech=ssmdconvert.SpeechOptions(
++                mode=preparation.speech_semantics,
++                spacy=preparation.spacy,
++                pronunciations=pronunciations,
++            ),
++        )
++    else:
++        options = ssmdconvert.DocumentConversionOptions(language=language)
++    return options, pronunciations
++
++
++def _require_conversion_identity_api() -> None:
++    if getattr(ssmdconvert, "BUNDLE_CONVERSION_IDENTITY_SCHEMA", None) != (
++        "ssmdconvert.bundle-conversion-identity.v1"
++    ):
++        raise RuntimeError(
++            "Readio requires an SSMDConvert release with settings-aware bundle identity support."
++        )
++
++
+ def create_workspace(
+     source: str | Path,
+     request: CreateWorkspaceRequest | None = None,
+@@ -127,11 +168,8 @@ def create_workspace(
+         return resolve_workspace(source_path)
+
+     preparation = options.preparation
+-    pronunciations: dict[str, str] = {}
+-    if preparation.speech_profile is not None:
+-        speech_profile = ssmdconvert.load_speech_profile(preparation.speech_profile)
+-        pronunciations.update(ssmdconvert.effective_replacements(speech_profile))
+-    pronunciations.update(preparation.pronunciations)
++    pronunciations = _preparation_pronunciations(preparation)
++    _require_conversion_identity_api()
+     result = ssmdconvert.convert_bundle(
+         source_path,
+         output=options.output,
+diff --git a/tests/test_native_workspace.py b/tests/test_native_workspace.py
+index 3c75386..3a3faaa 100644
+--- a/tests/test_native_workspace.py
++++ b/tests/test_native_workspace.py
+@@ -58,6 +58,17 @@ def test_create_and_resolve_document_bundle(tmp_path: Path) -> None:
+     assert resolve_workspace(workspace.root) == workspace
+
+
++def test_create_requires_settings_aware_ssmdconvert(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    source = tmp_path / "story.txt"
++    source.write_text("A short story.", encoding="utf-8")
++    monkeypatch.setattr(ssmdconvert, "BUNDLE_CONVERSION_IDENTITY_SCHEMA", "unsupported")
++
++    with pytest.raises(RuntimeError, match="settings-aware bundle identity support"):
++        create_workspace(source)
++
++
+ def test_create_document_bundle_from_valid_ssmd_source(tmp_path: Path) -> None:
+     source = tmp_path / "article.ssmd.md"
+     source.write_text(
+@@ -84,6 +95,32 @@ def test_create_epub_bundle_uses_manifest_kind(tmp_path: Path) -> None:
+     assert not (workspace.root / ".readio").exists()
+
+
++def test_source_provenance_compares_effective_book_preparation_settings(tmp_path: Path) -> None:
++    from readio.integrations.ssmdconvert import inspect_source_provenance
++
++    source = tmp_path / "book.epub"
++    _make_epub(source)
++    workspace = create_workspace(source)
++    expected = ssmdconvert.BookConversionOptions(chapters="all")
++
++    matching = inspect_source_provenance(
++        source, workspace.root, expected_conversion_options=expected
++    )
++    assert matching.state == "match"
++    assert matching.conversion_identity_state == "match"
++
++    changed = inspect_source_provenance(
++        source,
++        workspace.root,
++        expected_conversion_options=ssmdconvert.BookConversionOptions(
++            chapters="all", speech=ssmdconvert.SpeechOptions(spacy="lg")
++        ),
++    )
++    assert changed.state == "stale"
++    assert changed.conversion_identity_state == "stale"
++    assert changed.replacement_safe is True
++
++
+ def test_conversion_forwards_output_and_options_to_ssmdconvert(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+ ) -> None:
+diff --git a/tests/test_render_workflow.py b/tests/test_render_workflow.py
+index 4f5ad3a..ec9749d 100644
+--- a/tests/test_render_workflow.py
++++ b/tests/test_render_workflow.py
+@@ -469,7 +469,7 @@ def test_source_provenance_mismatch_requires_explicit_safe_convert_rebuild(
+     monkeypatch.setattr(
+         workflow,
+         "inspect_source_provenance",
+-        lambda *_args: SimpleNamespace(
++        lambda *_args, **_kwargs: SimpleNamespace(
+             state="stale",
+             reason="source digest changed",
+             force_required=True,
+@@ -801,7 +801,6 @@ def test_temporary_workflow_runs_all_stages_and_keeps_output_after_cleanup(
+     )
+     assert (render_completed.current, render_completed.total) == (10, 10)
+
+-
+     calls_after_execution = list(executed)
+     reused_events: list[WorkflowEvent] = []
+     reused = workflow.render_workflow(service, request, on_progress=reused_events.append)
+@@ -871,7 +870,7 @@ def test_workflow_inspection_and_execution_share_pause_timing(
+     monkeypatch.setattr(
+         workflow,
+         "inspect_source_provenance",
+-        lambda *_args: SimpleNamespace(state="complete", replacement_safe=True),
++        lambda *_args, **_kwargs: SimpleNamespace(state="complete", replacement_safe=True),
+     )
+     monkeypatch.setattr(workflow, "resolve_workspace", lambda _root: workspace)
+     monkeypatch.setattr(
+diff --git a/tests/test_render_workflow_persistent.py b/tests/test_render_workflow_persistent.py
+index 5552ef3..124ab4b 100644
+--- a/tests/test_render_workflow_persistent.py
++++ b/tests/test_render_workflow_persistent.py
+@@ -5,12 +5,13 @@ from pathlib import Path
+ from types import SimpleNamespace
+
+ import pytest
++from ssmdconvert import BookConversionOptions
+
+ from readio import render_workflow as workflow
+ from readio.api.service import Readio
+ from readio.api.types import ComposeRequest, RenderRequest
+ from readio.errors import WorkflowStateError
+-from readio.workspace import WorkspacePolicy, WorkspaceRef
++from readio.workspace import PreparationOptions, WorkspacePolicy, WorkspaceRef
+
+ _FORMATS = {"m4b": SimpleNamespace(extension=".m4b")}
+
+@@ -58,7 +59,7 @@ def _install_default_inspections(monkeypatch: pytest.MonkeyPatch) -> None:
+     monkeypatch.setattr(
+         workflow,
+         "inspect_source_provenance",
+-        lambda *_args: SimpleNamespace(
++        lambda *_args, **_kwargs: SimpleNamespace(
+             state="match", reason=None, replacement_safe=True, force_required=False
+         ),
+     )
+@@ -138,6 +139,45 @@ def test_matching_persistent_bundle_reuses_conversion_and_scopes_selected_chapte
+     assert plan.steps[2].action == "execute"
+
+
++def test_persistent_conversion_inspection_uses_effective_preparation_settings(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
++) -> None:
++    request, _bundle = _persistent_inputs(tmp_path, monkeypatch)
++    request = replace(
++        request,
++        preparation=PreparationOptions(
++            speech_semantics="preserve",
++            spacy="lg",
++            pronunciations={"ID": "I D"},
++        ),
++    )
++    _install_default_inspections(monkeypatch)
++    captured: dict[str, object] = {}
++
++    def inspect_source_provenance(*_args: object, **kwargs: object) -> SimpleNamespace:
++        captured.update(kwargs)
++        return SimpleNamespace(
++            state="stale", reason="effective conversion settings differ", replacement_safe=True
++        )
++
++    monkeypatch.setattr(workflow, "inspect_source_provenance", inspect_source_provenance)
++    plan = Readio().inspect(request)
++    conversion_step = plan.steps[0]
++    assert conversion_step.state == "stale"
++    assert conversion_step.action == "blocked"
++    options = captured["expected_conversion_options"]
++    assert isinstance(options, BookConversionOptions)
++    assert options.chapters == "all"
++    assert options.speech.mode == "preserve"
++    assert options.speech.spacy == "lg"
++    assert dict(options.speech.pronunciations) == {"ID": "I D"}
++    assert captured["expected_pronunciations"] is None
++
++    rebuilt = Readio().inspect(replace(request, rebuild_from="convert"))
++    assert rebuilt.steps[0].action == "replace"
++    assert rebuilt.steps[0].force is True
++
++
+ def test_corrupt_render_state_fails_closed_before_any_stage_runs(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+ ) -> None:
+diff --git a/tests/test_workflow.py b/tests/test_workflow.py
+index 6ada6e5..d9db017 100644
+--- a/tests/test_workflow.py
++++ b/tests/test_workflow.py
+@@ -231,6 +231,7 @@ def test_normalize_workflow_progress_preserves_voicerender_occurrence_details()
+     assert "completed_count" not in event.details
+     assert "total_count" not in event.details
+
++
+ def test_normalize_workflow_progress_preserves_supported_voicerender_event() -> None:
+     seen: list[WorkflowEvent] = []
+     callback = normalize_workflow_progress("render", "voicerender", seen.append)
+@@ -263,7 +264,6 @@ def test_normalize_workflow_progress_preserves_supported_voicerender_event() ->
+     assert "chapter_number" not in event.details
+
+
+-
+ @pytest.mark.parametrize(
+     ("kind", "status"),
+     (
