@@ -211,7 +211,6 @@ def inspect_g2lex_file(path: str | Path, *, engine: str) -> Any:
     return voicerender.inspect_g2lex_file(path, engine=engine)
 
 
-
 def inspect_pronunciation_stack(binding: Mapping[str, Any], *, language: str) -> Any:
     """Inspect an engine-confirmed pronunciation stack through VoiceRender."""
     return voicerender.inspect_pronunciation_stack(binding, language=language)

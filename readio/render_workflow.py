@@ -505,9 +505,7 @@ def inspect_retention_storage(
         resolved.cleanup()
 
 
-def plan_retention_cleanup(
-    request: RenderRequest, policy: RetentionPolicy
-) -> CleanupPlan:
+def plan_retention_cleanup(request: RenderRequest, policy: RetentionPolicy) -> CleanupPlan:
     resolved = _resolve(request)
     try:
         variant = request.variant
@@ -822,9 +820,7 @@ def _inspect_with_policy(
         export_report: object = _deferred("Export inspection awaits a resolved variant.")
     else:
         try:
-            export_request = _export_request(
-                resolved, request, variant, request.chapters
-            )
+            export_request = _export_request(resolved, request, variant, request.chapters)
             export_report = inspect_bundle_export(
                 workspace, export_request, verify_composed_inputs=False
             )
@@ -1350,7 +1346,9 @@ def _execute_stages(
                     "final_verified": False,
                     "bytes_unlinked": 0,
                     "events": [],
-                    "warnings": ["Final output receipt could not be verified; intermediates were retained."],
+                    "warnings": [
+                        "Final output receipt could not be verified; intermediates were retained."
+                    ],
                 }
                 retention_warnings = tuple(retention_result["warnings"])
         except Exception as exc:  # noqa: BLE001 - final output remains valid; uncertain artifacts stay

@@ -619,10 +619,7 @@ class Readio:
                 details={"path": str(path)},
             ) from error
 
-
-    def inspect_pronunciation_stack(
-        self, binding: Mapping[str, Any], *, language: str
-    ) -> Any:
+    def inspect_pronunciation_stack(self, binding: Mapping[str, Any], *, language: str) -> Any:
         """Inspect the effective pronunciation stack for one profile binding."""
         from readio.integrations import voicerender
 
@@ -877,9 +874,7 @@ class Readio:
 
         return inspect_retention_storage(request)
 
-    def plan_audio_cleanup(
-        self, request: RenderRequest, policy: RetentionPolicy
-    ) -> CleanupPlan:
+    def plan_audio_cleanup(self, request: RenderRequest, policy: RetentionPolicy) -> CleanupPlan:
         """Build a revision-bound manual cleanup plan for a resolved render request."""
         from readio.render_workflow import plan_retention_cleanup
 

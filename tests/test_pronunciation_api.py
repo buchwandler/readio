@@ -55,7 +55,6 @@ def test_voice_render_adapters_forward_to_public_api(monkeypatch: pytest.MonkeyP
     assert captured["path"] == "custom.g2lex"
     captured.clear()
 
-
     monkeypatch.setattr(
         voicerender.voicerender,
         "inspect_pronunciation_stack",
@@ -67,6 +66,7 @@ def test_voice_render_adapters_forward_to_public_api(monkeypatch: pytest.MonkeyP
     binding = {"renderer": "kokoro", "target_id": "v1.0", "options": {}}
     assert voicerender.inspect_pronunciation_stack(binding, language="en-US") is result
     assert captured == {"operation": "stack", "binding": binding, "language": "en-US"}
+
 
 def test_list_lexicons_forwards_discovery_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, object] = {}
@@ -128,7 +128,6 @@ def test_inspect_lexicon_file_forwards_path_and_engine(monkeypatch: pytest.Monke
 
     assert actual is result
     assert captured == {"path": Path("custom.g2lex"), "engine": "kokoro"}
-
 
 
 def test_inspect_pronunciation_stack_forwards_binding_and_language(

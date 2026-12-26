@@ -235,12 +235,10 @@ def inspect_lexicon_file(path: str | Path, *, engine: str) -> Any:
     return Readio().inspect_lexicon_file(path, engine=engine)
 
 
-
-def inspect_pronunciation_stack(
-    binding: Mapping[str, Any], *, language: str
-) -> Any:
+def inspect_pronunciation_stack(binding: Mapping[str, Any], *, language: str) -> Any:
     """Inspect the effective pronunciation stack for one profile binding."""
     return Readio().inspect_pronunciation_stack(binding, language=language)
+
 
 __all__ = [
     "INTENT_SCHEMA",

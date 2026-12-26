@@ -127,8 +127,7 @@ class CleanupPlan:
     @property
     def reclaimable_bytes(self) -> int:
         candidates = {
-            ("audiocompose", artifact_id)
-            for artifact_id in self.composition_artifact_ids
+            ("audiocompose", artifact_id) for artifact_id in self.composition_artifact_ids
         }
         candidates.update(
             ("voicerender", artifact_id)
@@ -191,9 +190,7 @@ def _workspace_ref(root: Path) -> Any:
 
 def inspect_final_output(workspace: Path, request: Any) -> FinalOutputReceipt:
     """Verify a final export receipt without requiring intermediate WAVs to exist."""
-    report = inspect_bundle_export(
-        _workspace_ref(workspace), request, verify_composed_inputs=False
-    )
+    report = inspect_bundle_export(_workspace_ref(workspace), request, verify_composed_inputs=False)
     output = getattr(report, "output", None)
     identity = getattr(report, "export_identity", None)
     selected = getattr(report, "selected_chapters", ())
@@ -365,7 +362,9 @@ def plan_cleanup(
         audiocompose_root=audiocompose_root,
     )
     if inspection.errors:
-        raise ReadioError("Audio retention inventory is incomplete: " + "; ".join(inspection.errors))
+        raise ReadioError(
+            "Audio retention inventory is incomplete: " + "; ".join(inspection.errors)
+        )
 
     selected = set(receipt.selected_chapters)
     if not selected:
@@ -466,7 +465,11 @@ def _execute_cleanup_with_export_lock(plan: CleanupPlan) -> CleanupResult:
     warnings: list[str] = []
     events: list[dict[str, object]] = []
     before = _verify_receipt(plan)
-    if not before.verified or before.identity != plan.receipt.identity or before.output != plan.receipt.output:
+    if (
+        not before.verified
+        or before.identity != plan.receipt.identity
+        or before.output != plan.receipt.output
+    ):
         return CleanupResult(
             plan.policy,
             "skipped",
@@ -536,18 +539,24 @@ def _execute_cleanup_with_export_lock(plan: CleanupPlan) -> CleanupResult:
                         for item in result.outcomes
                     )
                 except Exception as exc:  # noqa: BLE001 - owner failure is recorded, never broadened
-                    warnings.append(f"VoiceRender cleanup for {group.chapter_id} was not completed: {exc}")
+                    warnings.append(
+                        f"VoiceRender cleanup for {group.chapter_id} was not completed: {exc}"
+                    )
         except Exception as exc:  # noqa: BLE001
             warnings.append(f"VoiceRender cleanup is unavailable: {exc}")
     elif plan.policy == "final" and not composition_safe:
-        warnings.append("VoiceRender cleanup was skipped because AudioCompose cleanup was uncertain.")
+        warnings.append(
+            "VoiceRender cleanup was skipped because AudioCompose cleanup was uncertain."
+        )
 
     after = _verify_receipt(plan)
     if not after.verified or after.identity != plan.receipt.identity:
         warnings.append("Final output receipt changed during cleanup.")
     bytes_unlinked = sum(int(event.get("bytes_unlinked", 0)) for event in events)
     status: Literal["completed", "partial", "skipped"] = (
-        "partial" if warnings or any(event.get("status") not in {"pruned", "already_pruned"} for event in events)
+        "partial"
+        if warnings
+        or any(event.get("status") not in {"pruned", "already_pruned"} for event in events)
         else "completed"
     )
     return CleanupResult(
@@ -605,6 +614,7 @@ def exclusive_workflow_lock(workspace: Path) -> Iterator[None]:
 
 def workflow_locked(function: Callable[..., T]) -> Callable[..., T]:
     """Lock persistent bundle workflows while leaving ephemeral workspaces independent."""
+
     @wraps(function)
     def wrapped(service: Any, request: Any, *args: Any, **kwargs: Any) -> T:
         candidate = request.bundle

@@ -84,13 +84,28 @@ def test_cleanup_rechecks_receipt_and_prunes_only_selected_owner_artifacts(
         "variant",
         (
             RetentionArtifact(
-                "audiocompose", "compose-selected", "chapter-0001", tmp_path / "compose.wav", "available", 10
+                "audiocompose",
+                "compose-selected",
+                "chapter-0001",
+                tmp_path / "compose.wav",
+                "available",
+                10,
             ),
             RetentionArtifact(
-                "audiocompose", "compose-other", "chapter-0002", tmp_path / "other.wav", "available", 20
+                "audiocompose",
+                "compose-other",
+                "chapter-0002",
+                tmp_path / "other.wav",
+                "available",
+                20,
             ),
             RetentionArtifact(
-                "voicerender", "render-selected", "chapter-0001", tmp_path / "render.wav", "available", 30
+                "voicerender",
+                "render-selected",
+                "chapter-0001",
+                tmp_path / "render.wav",
+                "available",
+                30,
             ),
         ),
     )
@@ -236,6 +251,7 @@ def test_changed_final_receipt_blocks_cleanup_before_owner_deletion(
             detail="changed",
         ),
     )
+
     @contextmanager
     def export_lock(_path: Path) -> Iterator[None]:
         yield
@@ -254,10 +270,7 @@ def test_changed_final_receipt_blocks_cleanup_before_owner_deletion(
     assert "retained" in result.warnings[0]
 
 
-
-def test_readio_retention_facade_preserves_scoped_request(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_readio_retention_facade_preserves_scoped_request(tmp_path: Path, monkeypatch) -> None:
     from readio import render_workflow
     from readio.api import Readio
 
