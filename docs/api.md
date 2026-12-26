@@ -215,6 +215,29 @@ The returned `WorkflowPlan` contains the source, workspace mode/path, selected v
 
 `on_progress` callbacks run synchronously. An executed stage emits `stage.started`, zero or more normalized specialist events, then `stage.completed`. A reused stage emits only `stage.reused` and does not call its specialist operation. Lifecycle events preserve safely normalized `WorkflowStep.details` and may include inspection-derived, stage-scoped counters. For a normal execute action, `stage.started` reports a valid inspection counter pair when available; a forced replacement starts at `0/total` when the total is trustworthy. Reused and completed stages report `total/total` when a valid total is available. Readio accepts only integer counter pairs from `current`/`total`, `completed`/`total`, or `completed_units`/`total_units`; missing counters do not mean zero and totals are never inferred from list lengths. Specialist callbacks may omit counters. VoiceRender `completed_count` and `total_count` map to Readio `current` and `total`; occurrence identifiers, related counts, and `eta_seconds` / `eta_confidence` remain in `WorkflowEvent.details`. A non-empty VoiceRender `error_message` becomes the event message for failure events, not successful progress events. Chapter identifiers are normalized to `chapter_id`, `chapter_number`, and `chapter_title` only when the event explicitly identifies a chapter. Generic counters and segment numbers are never chapter numbers. Readio does not synthesize whole-workflow timing or ETA; frontends may estimate stage ETA from valid advancing counters and their own monotonic clock. AudioExport's public `export_bundle` API has no progress callback, so export has no intermediate counters or current-stage ETA. Consumers may track their own total wall-clock time around `render()`.
 
+## Retention and storage
+
+`Readio.inspect_audio_storage(request)` returns the final-output receipt and a scoped owner inventory without modifying the workspace. `Readio.plan_audio_cleanup(request, policy)` builds a revision-bound plan for `final`, `rendered`, or `all`; it does not delete files. A caller should present the plan and require explicit authorization before calling the public `execute_cleanup(plan)` function.
+
+```python
+from pathlib import Path
+from readio.api import Readio, RenderRequest, execute_cleanup
+
+service = Readio()
+request = RenderRequest(
+    source=Path("article.docx"),
+    profile=Path("narrator.renderprofile.toml"),
+    bundle=Path("article.ssmd-bundle"),
+    variant="narrator",
+)
+receipt, storage = service.inspect_audio_storage(request)
+plan = service.plan_audio_cleanup(request, "final")
+print(receipt.verified, storage.reclaimable_bytes, plan.reclaimable_bytes)
+# After the application confirms the plan, call execute_cleanup(plan).
+```
+
+Inspection and planning use the request's variant, chapter and speech selection, and specialist output roots. Cleanup requires a verified final receipt and current owner reports. If ownership, report identity, or locking is uncertain, affected audio is retained. The final output, source, configuration, reports, plans, receipts, and shared caches are not cleanup candidates. See the [TTSForge retention guide](https://github.com/buchwandler/ttsforge/blob/main/docs/audio-retention.md) for the interactive CLI flow.
+
 ## Source preparation, projection, and spaCy resources
 
 `PreparationOptions` configures SSMDConvert conversion. Select a speech profile explicitly; SSMDConvert loads and validates it and applies its own replacement precedence. A concrete preparation spaCy tier is also applied to UtterPlan planning. `ProjectionOptions.pause_timing` selects `fixed`, `natural`, or `engaging` RenderPlan projection timing. It does not configure AudioCompose pause policy.

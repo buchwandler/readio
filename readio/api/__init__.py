@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,16 @@ from readio.profiles import (
     set_profile_role,
     validate_profile,
 )
+from readio.retention import (
+    CleanupPlan,
+    CleanupResult,
+    FinalOutputReceipt,
+    StorageInspection,
+    execute_cleanup,
+    inspect_final_output,
+    inspect_storage,
+    plan_cleanup,
+)
 from readio.runtime import reset_runtime_providers, runtime_status, set_runtime_providers
 from readio.spacy_resources import (
     SpacyModelInfo,
@@ -143,6 +154,7 @@ from .types import (
     RebuildStage,
     RenderRequest,
     RenderResult,
+    RetentionPolicy,
     SourceCapabilities,
     SourceChapter,
     SourceInspection,
@@ -223,12 +235,21 @@ def inspect_lexicon_file(path: str | Path, *, engine: str) -> Any:
     return Readio().inspect_lexicon_file(path, engine=engine)
 
 
+
+def inspect_pronunciation_stack(
+    binding: Mapping[str, Any], *, language: str
+) -> Any:
+    """Inspect the effective pronunciation stack for one profile binding."""
+    return Readio().inspect_pronunciation_stack(binding, language=language)
+
 __all__ = [
     "INTENT_SCHEMA",
     "AudioBuffer",
     "CancellationToken",
     "CapabilityState",
     "CatalogError",
+    "CleanupPlan",
+    "CleanupResult",
     "ComposeIntent",
     "CompositionOptions",
     "DocumentVoiceRequirements",
@@ -240,6 +261,7 @@ __all__ = [
     "ExecutionReport",
     "ExportFormatCapability",
     "ExportOptions",
+    "FinalOutputReceipt",
     "InputIntent",
     "IntentKind",
     "ModelOperationError",
@@ -264,6 +286,7 @@ __all__ = [
     "RenderOptionsIntent",
     "RenderRequest",
     "RenderResult",
+    "RetentionPolicy",
     "RoleAlias",
     "RoleVoiceBinding",
     "SourceCapabilities",
@@ -281,6 +304,7 @@ __all__ = [
     "SpeechReplacementProfileInspection",
     "SpeechReplacementProfileWriteRequest",
     "StageExecutionRecord",
+    "StorageInspection",
     "SynthesisCapabilities",
     "TargetInfo",
     "VoiceCloneRequest",
@@ -325,15 +349,19 @@ __all__ = [
     "engine_models_to_dict",
     "ensure_spacy_model",
     "error_info_to_dict",
+    "execute_cleanup",
     "export_capabilities_to_dict",
     "inspect_document_voice_requirements",
     "inspect_engine",
     "inspect_engine_model",
+    "inspect_final_output",
     "inspect_lexicon",
     "inspect_lexicon_file",
+    "inspect_pronunciation_stack",
     "inspect_source",
     "inspect_spacy_model",
     "inspect_speech_replacement_profile",
+    "inspect_storage",
     "inspect_voice",
     "inspect_voice_profile",
     "install_engine_model",
@@ -349,6 +377,7 @@ __all__ = [
     "load_render_intent",
     "parse_render_intent",
     "parse_voice_selector",
+    "plan_cleanup",
     "refresh_profile",
     "remove_engine_model",
     "remove_profile_role",

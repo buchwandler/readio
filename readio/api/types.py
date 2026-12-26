@@ -24,6 +24,7 @@ from readio.workspace import (
 
 DiagnosticsMode = Literal["errors", "warnings", "all", "none"]
 PipelineStage = Literal["convert", "compile", "render_plan", "render", "compose", "export"]
+RetentionPolicy = Literal["final", "rendered", "all"]
 
 PronunciationDataPolicy = Literal["auto", "installed-only"]
 
@@ -753,6 +754,7 @@ class RenderRequest:
     language: str | None = None
     bundle: Path | None = None
     variant: str | None = None
+    retention_policy: RetentionPolicy = "all"
     output: Path | None = None
     format: str | None = None
     bitrate: str | int | None = None
@@ -874,6 +876,7 @@ class RenderResult:
     executed_stages: tuple[str, ...]
     reused_stages: tuple[str, ...]
     warnings: tuple[str, ...] = ()
+    retention: Mapping[str, object] | None = None
     report: ExecutionReport | None = None
 
 

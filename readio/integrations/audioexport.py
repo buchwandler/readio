@@ -37,7 +37,12 @@ def export_bundle(workspace: WorkspaceRef, request: ExportRequest) -> Any:
     )
 
 
-def inspect_bundle_export(workspace: WorkspaceRef, request: ExportRequest) -> Any:
+def inspect_bundle_export(
+    workspace: WorkspaceRef,
+    request: ExportRequest,
+    *,
+    verify_composed_inputs: bool = True,
+) -> Any:
     """Inspect requested export identity through AudioExport's public bundle API."""
     api = _audioexport_api()
     inspector = getattr(api, "inspect_bundle_export", None)
@@ -62,6 +67,7 @@ def inspect_bundle_export(workspace: WorkspaceRef, request: ExportRequest) -> An
         output_root=request.output_root,
         ffmpeg=request.ffmpeg,
         ffprobe=request.ffprobe,
+        **({"verify_composed_inputs": False} if not verify_composed_inputs else {}),
     )
 
 

@@ -33,6 +33,7 @@ from readio.api.types import (
     RenderPlanRequest,
     RenderRequest,
     RenderResult,
+    RetentionPolicy,
     RunRequest,
     SourceCapabilities,
     SourceChapter,
@@ -64,6 +65,7 @@ from readio.playback import play_audio
 from readio.profile_source import DocumentVoiceRequirements
 from readio.progress import cancellation_aware_callback, check_cancellation, normalize_progress
 from readio.render_service import _compose_options, _planner_config
+from readio.retention import CleanupPlan, FinalOutputReceipt, StorageInspection
 from readio.speech import speak_request as _speak_request
 from readio.status import inspect_status
 from readio.workspace import (
@@ -617,6 +619,25 @@ class Readio:
                 details={"path": str(path)},
             ) from error
 
+
+    def inspect_pronunciation_stack(
+        self, binding: Mapping[str, Any], *, language: str
+    ) -> Any:
+        """Inspect the effective pronunciation stack for one profile binding."""
+        from readio.integrations import voicerender
+
+        try:
+            return voicerender.inspect_pronunciation_stack(binding, language=language)
+        except Exception as error:
+            engine = binding.get("renderer")
+            raise CatalogError(
+                "Cannot inspect the effective pronunciation stack.",
+                operation="inspect_pronunciation_stack",
+                engine=engine if isinstance(engine, str) else None,
+                cause=error,
+                details={"language": language},
+            ) from error
+
     def list_engine_options(
         self,
         engine: str,
@@ -847,6 +868,22 @@ class Readio:
         from readio.render_workflow import inspect_render_workflow
 
         return inspect_render_workflow(request)
+
+    def inspect_audio_storage(
+        self, request: RenderRequest
+    ) -> tuple[FinalOutputReceipt, StorageInspection]:
+        """Inspect specialist-owned intermediate audio and the committed final receipt."""
+        from readio.render_workflow import inspect_retention_storage
+
+        return inspect_retention_storage(request)
+
+    def plan_audio_cleanup(
+        self, request: RenderRequest, policy: RetentionPolicy
+    ) -> CleanupPlan:
+        """Build a revision-bound manual cleanup plan for a resolved render request."""
+        from readio.render_workflow import plan_retention_cleanup
+
+        return plan_retention_cleanup(request, policy)
 
     def render(
         self,

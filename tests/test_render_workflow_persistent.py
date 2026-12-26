@@ -122,6 +122,29 @@ def _install_complete_upstream_inspections(monkeypatch: pytest.MonkeyPatch) -> N
     )
 
 
+def test_verified_final_receipt_reuses_confirmed_pruned_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request, _bundle = _persistent_inputs(tmp_path, monkeypatch)
+    _install_default_inspections(monkeypatch)
+    _install_complete_upstream_inspections(monkeypatch)
+    monkeypatch.setattr(
+        workflow,
+        "inspect_bundle_export",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            state="complete",
+            reusable=True,
+            selected_chapters=("chapter-0002",),
+        ),
+    )
+    monkeypatch.setattr(workflow, "has_confirmed_pruned_intermediates", lambda *_a, **_k: True)
+
+    plan = workflow.inspect_render_workflow(request)
+
+    assert all(step.action == "reuse" for step in plan.steps)
+    assert all("verified AudioExport receipt" in step.reason for step in plan.steps)
+
+
 def test_matching_persistent_bundle_reuses_conversion_and_scopes_selected_chapter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -180,7 +180,7 @@ def _profile_for_request(request: SpeakRequest) -> Any:
             raise WorkflowResolutionError(
                 f"RenderProfile role {role_name!r} has an invalid binding"
             )
-        engine = binding.get("engine")
+        engine = binding.get("engine", binding.get("renderer"))
         target = binding.get("target_id", binding.get("target"))
         language = request.language or role_profile.language
         base_options = binding.get("engine_options", binding.get("options", {}))

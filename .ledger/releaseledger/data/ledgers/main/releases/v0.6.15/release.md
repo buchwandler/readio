@@ -3,7 +3,7 @@ schema_version: 2
 object_type: release
 versioning:
   schema_version: 1
-  revision: 3
+  revision: 4
 version: v0.6.15
 status: planned
 history_state: curated
@@ -16,7 +16,7 @@ changelog_file: null
 boundary_ref: null
 source_refs: []
 source_count: null
-entry_count: 3
+entry_count: 4
 artifact_count: 0
 git_base_ref: v0.6.14
 git_base_sha: b242ef5c54c033b3a307eb1671524b60f8617d17

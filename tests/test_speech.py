@@ -662,12 +662,12 @@ def test_direct_voice_profile_creation_and_stored_profile_overrides(
         roles={
             "narrator": RoleProfile(
                 language="en-US",
-                binding={"engine": "kokoro", "target_id": "kokoro-v1", "voice": "a"},
+                binding={"renderer": "kokoro", "target_id": "kokoro-v1", "voice": "a"},
             ),
             "guide": RoleProfile(
                 language="fr-FR",
                 binding={
-                    "engine": "kokoro",
+                    "renderer": "kokoro",
                     "target_id": "kokoro-v1",
                     "engine_options": {"speed": 1.0, "lexicons": ["profile-lexicon"]},
                 },

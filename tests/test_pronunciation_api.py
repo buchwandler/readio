@@ -53,7 +53,20 @@ def test_voice_render_adapters_forward_to_public_api(monkeypatch: pytest.MonkeyP
     voicerender.inspect_g2lex_file("custom.g2lex", engine="kokoro")
     assert captured["operation"] == "inspect-file"
     assert captured["path"] == "custom.g2lex"
+    captured.clear()
 
+
+    monkeypatch.setattr(
+        voicerender.voicerender,
+        "inspect_pronunciation_stack",
+        lambda actual_binding, *, language: (
+            captured.update(operation="stack", binding=actual_binding, language=language) or result
+        ),
+        raising=False,
+    )
+    binding = {"renderer": "kokoro", "target_id": "v1.0", "options": {}}
+    assert voicerender.inspect_pronunciation_stack(binding, language="en-US") is result
+    assert captured == {"operation": "stack", "binding": binding, "language": "en-US"}
 
 def test_list_lexicons_forwards_discovery_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, object] = {}
@@ -115,3 +128,45 @@ def test_inspect_lexicon_file_forwards_path_and_engine(monkeypatch: pytest.Monke
 
     assert actual is result
     assert captured == {"path": Path("custom.g2lex"), "engine": "kokoro"}
+
+
+
+def test_inspect_pronunciation_stack_forwards_binding_and_language(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+    result = object()
+    binding = {
+        "renderer": "kokoro",
+        "target_id": "v1.0",
+        "options": {"lexicons": ["lexhint"]},
+    }
+    monkeypatch.setattr(
+        voicerender,
+        "inspect_pronunciation_stack",
+        lambda actual_binding, *, language: (
+            captured.update(binding=actual_binding, language=language) or result
+        ),
+    )
+
+    actual = api.inspect_pronunciation_stack(binding, language="en-US")
+
+    assert actual is result
+    assert captured == {"binding": binding, "language": "en-US"}
+
+
+def test_inspect_pronunciation_stack_wraps_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    failure = RuntimeError("adapter unavailable")
+    binding = {"renderer": "kokoro", "target_id": "v1.0", "options": {}}
+    monkeypatch.setattr(
+        voicerender,
+        "inspect_pronunciation_stack",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(failure),
+    )
+
+    with pytest.raises(CatalogError) as raised:
+        api.inspect_pronunciation_stack(binding, language="en-US")
+
+    assert raised.value.operation == "inspect_pronunciation_stack"
+    assert raised.value.engine == "kokoro"
+    assert raised.value.cause is failure

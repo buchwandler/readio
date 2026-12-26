@@ -104,6 +104,56 @@ def test_id_say_as_reaches_pykokoro_as_character_name_annotations(
     ]
 
 
+def test_compiled_id_say_as_reaches_kitten_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from voicerender.engines.base import EngineSelection, SayAsSpan
+    from voicerender.engines.kittensynth import KittenSynthEngineAdapter
+    from voicerender.engines.registry import _ADAPTERS
+
+    text = "Hi, ID child."
+    compiled = utterplan_integration.compile_document(
+        text,
+        input_format="plain",
+        config=utterplan_integration.planner_config("en-US"),
+    )
+    profile = RenderProfile(
+        roles={
+            "narrator": RoleProfile(
+                language="en-US",
+                binding={
+                    "renderer": "kitten",
+                    "target_id": "nano-0.8-int8",
+                    "voice": "Jasper",
+                },
+            )
+        },
+        default_role="narrator",
+    ).with_identity()
+    render_plan = utterplan_integration.build_render_plan(compiled.plan, profile)
+    item = render_plan.speech[0]
+    adapter = KittenSynthEngineAdapter()
+    monkeypatch.setitem(_ADAPTERS, "kitten", adapter)
+    monkeypatch.setattr(
+        "voicerender.renderplan_input.resolve_voice",
+        lambda _request: (
+            EngineSelection(
+                engine="kitten",
+                target_id="nano-0.8-int8",
+                language="en-US",
+                voice="Jasper",
+            ),
+            (),
+        ),
+    )
+
+    lowered = speech_request_from_renderplan(item)
+    start = lowered.text.index("I D")
+
+    assert lowered.text == "Hi, I D child."
+    assert lowered.say_as == (SayAsSpan(start, start + len("I D"), "characters"),)
+
+
 def test_speak_request_composes_rendered_audio_in_memory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

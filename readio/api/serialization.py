@@ -140,6 +140,8 @@ def render_result_to_dict(result: RenderResult) -> dict[str, object]:
         "reused_stages": list(result.reused_stages),
         "warnings": list(result.warnings),
     }
+    if result.retention is not None:
+        value["retention"] = to_json_value(result.retention)
     if result.report is not None:
         value["report"] = _execution_report_to_dict(result.report)
     return {"schema": "readio.render-result.v1", "result": value}

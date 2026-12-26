@@ -21,6 +21,7 @@ from readio.api.types import (
     RenderPlanRequest,
     RenderRequest,
     RenderResult,
+    RetentionPolicy,
     StageExecutionRecord,
     VoiceRenderRequest,
     WorkflowBlocker,
@@ -52,6 +53,17 @@ from readio.progress import (
     cancellation_aware_callback,
     check_cancellation,
     normalize_workflow_progress,
+)
+from readio.retention import (
+    CleanupPlan,
+    FinalOutputReceipt,
+    StorageInspection,
+    execute_cleanup,
+    has_confirmed_pruned_intermediates,
+    inspect_final_output,
+    inspect_storage,
+    plan_cleanup,
+    workflow_locked,
 )
 from readio.workflow import make_workflow_plan, normalize_inspection_state, plan_workflow_step
 from readio.workspace import (
@@ -469,6 +481,56 @@ def _export_request(
     )
 
 
+def inspect_retention_storage(
+    request: RenderRequest,
+) -> tuple[FinalOutputReceipt, StorageInspection]:
+    resolved = _resolve(request)
+    try:
+        variant = request.variant
+        if not isinstance(variant, str) or not variant:
+            raise WorkflowResolutionError("Audio storage inspection requires a render variant.")
+        export_request = _export_request(resolved, request, variant, request.chapters)
+        receipt = inspect_final_output(resolved.policy.root, export_request)
+        storage = inspect_storage(
+            resolved.policy.root,
+            variant=variant,
+            chapters=request.chapters,
+            speech=request.voice_render.speech,
+            renderplan_root=request.composition.renderplan_root,
+            voicerender_root=request.composition.voicerender_root,
+            audiocompose_root=request.composition.output_root,
+        )
+        return receipt, storage
+    finally:
+        resolved.cleanup()
+
+
+def plan_retention_cleanup(
+    request: RenderRequest, policy: RetentionPolicy
+) -> CleanupPlan:
+    resolved = _resolve(request)
+    try:
+        variant = request.variant
+        if not isinstance(variant, str) or not variant:
+            raise WorkflowResolutionError("Audio cleanup planning requires a render variant.")
+        export_request = _export_request(resolved, request, variant, request.chapters)
+        receipt = inspect_final_output(resolved.policy.root, export_request)
+        return plan_cleanup(
+            resolved.policy.root,
+            variant=variant,
+            chapters=request.chapters,
+            speech=request.voice_render.speech,
+            policy=policy,
+            receipt=receipt,
+            export_request=export_request,
+            renderplan_root=request.composition.renderplan_root,
+            voicerender_root=request.composition.voicerender_root,
+            audiocompose_root=request.composition.output_root,
+        )
+    finally:
+        resolved.cleanup()
+
+
 def _inspect_with_policy(
     resolved: _ResolvedRender, request: RenderRequest, policy: WorkspacePolicy
 ) -> WorkflowPlan:
@@ -760,8 +822,11 @@ def _inspect_with_policy(
         export_report: object = _deferred("Export inspection awaits a resolved variant.")
     else:
         try:
+            export_request = _export_request(
+                resolved, request, variant, request.chapters
+            )
             export_report = inspect_bundle_export(
-                workspace, _export_request(resolved, request, variant, request.chapters)
+                workspace, export_request, verify_composed_inputs=False
             )
             if compose_pending and normalize_inspection_state(export_report) == "error":
                 export_report = _deferred(
@@ -810,6 +875,51 @@ def _inspect_with_policy(
         ),
     )
     steps.append(output_step)
+    selected_for_receipt = _value(export_report, "selected_chapters")
+    final_reuse = (
+        export_state == "complete"
+        and _value(export_report, "reusable") is True
+        and request.rebuild_from is None
+        and not request.replace_output
+        and isinstance(selected_for_receipt, (tuple, list))
+        and request.composition.pause_policy is None
+        and request.composition.output_policy is None
+        and request.composition.options is None
+        and bool(selected_for_receipt)
+        and all(
+            item.state == "complete"
+            for item in steps
+            if item.stage in {"convert", "compile", "render_plan"}
+        )
+        and all(
+            item.state not in {"stale", "error", "blocked"}
+            for item in steps
+            if item.stage in {"render", "compose"}
+        )
+        and isinstance(variant, str)
+        and has_confirmed_pruned_intermediates(
+            policy.root,
+            variant=variant,
+            chapters=request.chapters,
+            speech=request.voice_render.speech,
+            selected_chapters=tuple(selected_for_receipt),
+            renderplan_root=request.composition.renderplan_root,
+            voicerender_root=request.composition.voicerender_root,
+            audiocompose_root=request.composition.output_root,
+        )
+    )
+    if final_reuse:
+        steps = [
+            replace(
+                item,
+                action="reuse",
+                force=False,
+                reason="A verified AudioExport receipt matches the current semantic inputs.",
+                reason_code="artifact_current",
+                blockers=(),
+            )
+            for item in steps
+        ]
     return make_workflow_plan(
         resolved.source,
         policy,
@@ -1193,6 +1303,67 @@ def _execute_stages(
             )
         _emit_cancellable(on_progress, stage, "stage.completed", verified, cancellation)
 
+    retention_result: Mapping[str, object] | None = None
+    retention_warnings: tuple[str, ...] = ()
+    if request.retention_policy == "all":
+        retention_result = {
+            "policy": "all",
+            "status": "skipped",
+            "final_verified": False,
+            "bytes_unlinked": 0,
+            "events": [],
+            "warnings": [],
+        }
+    elif policy.mode == "temporary":
+        retention_result = {
+            "policy": request.retention_policy,
+            "status": "skipped",
+            "final_verified": True,
+            "bytes_unlinked": 0,
+            "events": [],
+            "warnings": ["Temporary workspace artifacts are removed when the workflow exits."],
+        }
+    elif isinstance(variant, str) and variant:
+        try:
+            export_request = _export_request(resolved, request, variant, request.chapters)
+            receipt = inspect_final_output(policy.root, export_request)
+            if receipt.verified:
+                cleanup_plan = plan_cleanup(
+                    policy.root,
+                    variant=variant,
+                    chapters=request.chapters,
+                    speech=request.voice_render.speech,
+                    policy=request.retention_policy,
+                    receipt=receipt,
+                    export_request=export_request,
+                    renderplan_root=request.composition.renderplan_root,
+                    voicerender_root=request.composition.voicerender_root,
+                    audiocompose_root=request.composition.output_root,
+                )
+                cleanup_result = execute_cleanup(cleanup_plan, lock_held=True)
+                retention_result = cleanup_result.to_dict()
+                retention_warnings = cleanup_result.warnings
+            else:
+                retention_result = {
+                    "policy": request.retention_policy,
+                    "status": "skipped",
+                    "final_verified": False,
+                    "bytes_unlinked": 0,
+                    "events": [],
+                    "warnings": ["Final output receipt could not be verified; intermediates were retained."],
+                }
+                retention_warnings = tuple(retention_result["warnings"])
+        except Exception as exc:  # noqa: BLE001 - final output remains valid; uncertain artifacts stay
+            retention_result = {
+                "policy": request.retention_policy,
+                "status": "skipped",
+                "final_verified": False,
+                "bytes_unlinked": 0,
+                "events": [],
+                "warnings": [str(exc)],
+            }
+            retention_warnings = (str(exc),)
+
     if not isinstance(variant, str) or not variant:
         check_cancellation(cancellation)
         final_plan = _inspect_with_policy(resolved, request, policy)
@@ -1214,7 +1385,7 @@ def _execute_stages(
             output_format=resolved.format,
             stages=tuple(stage_records),
             specialist_versions=versions,
-            warnings=(*resolved.warnings, *version_warnings),
+            warnings=(*resolved.warnings, *version_warnings, *retention_warnings),
             elapsed_seconds=(
                 perf_counter() - workflow_started if workflow_started is not None else 0.0
             ),
@@ -1226,11 +1397,13 @@ def _execute_stages(
         variant=variant,
         executed_stages=tuple(executed),
         reused_stages=tuple(reused),
-        warnings=resolved.warnings,
+        warnings=(*resolved.warnings, *retention_warnings),
+        retention=retention_result,
         report=report,
     )
 
 
+@workflow_locked
 def render_workflow(
     service: Any,
     request: RenderRequest,
