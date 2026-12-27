@@ -54,7 +54,7 @@ jobs:
             "renderplan==0.2.1" \
             "voicerender==0.2.18" \
             "audiocompose==0.3.14" \
-            "audioexport==0.1.9"
+            "audioexport==0.1.10"
           python -m pip install -e ".[dev,documents,spacy,kokoro]"
       - name: Verify dependency resolution
         run: python -m pip check

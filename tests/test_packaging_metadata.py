@@ -14,7 +14,7 @@ EXPECTED_DEPENDENCIES = {
     "utterplan>=0.6.19,<0.7",
     "voicerender>=0.2.18,<0.3",
     "audiocompose>=0.3.14,<0.4",
-    "audioexport>=0.1.9,<0.2",
+    "audioexport>=0.1.10,<0.2",
     "ssmdconvert>=0.2.7,<0.3",
     "sounddevice>=0.4.6,<1.0",
     "tomli>=2.0; python_version < '3.11'",
@@ -90,7 +90,7 @@ def test_minimum_stack_ci_targets_requested_releases() -> None:
         '"renderplan==0.2.1"',
         '"voicerender==0.2.18"',
         '"audiocompose==0.3.14"',
-        '"audioexport==0.1.9"',
+        '"audioexport==0.1.10"',
     ):
         assert requirement in workflow
     audio_workflow = (ROOT / ".github/workflows/audio-e2e.yml").read_text(encoding="utf-8")
