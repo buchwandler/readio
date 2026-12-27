@@ -1350,7 +1350,9 @@ def _execute_stages(
                         "Final output receipt could not be verified; intermediates were retained."
                     ],
                 }
-                retention_warnings = tuple(retention_result["warnings"])
+                retention_warnings = (
+                    "Final output receipt could not be verified; intermediates were retained.",
+                )
         except Exception as exc:  # noqa: BLE001 - final output remains valid; uncertain artifacts stay
             retention_result = {
                 "policy": request.retention_policy,

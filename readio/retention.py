@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal, TypeVar, cast
 
 from readio.errors import ReadioError
 from readio.integrations.audioexport import inspect_bundle_export
@@ -229,7 +229,7 @@ def inspect_storage(
     try:
         import audiocompose
 
-        inventory = audiocompose.inspect_composed_artifacts(compose_root, variant=variant)
+        inventory = cast(Any, audiocompose).inspect_composed_artifacts(compose_root, variant=variant)
         for item in inventory.artifacts:
             artifacts.append(
                 RetentionArtifact(
@@ -248,7 +248,7 @@ def inspect_storage(
     try:
         import voicerender
 
-        inventories = voicerender.inspect_bundle_audio_artifacts(
+        inventories = cast(Any, voicerender).inspect_bundle_audio_artifacts(
             workspace,
             variant=variant,
             chapters=chapters,
@@ -371,7 +371,7 @@ def plan_cleanup(
         raise ReadioError("AudioExport receipt does not identify a cleanup selection")
     import audiocompose
 
-    composition_inventory = audiocompose.inspect_composed_artifacts(compose_root, variant=variant)
+    composition_inventory = cast(Any, audiocompose).inspect_composed_artifacts(compose_root, variant=variant)
     composed = tuple(item for item in composition_inventory.artifacts if item.unit_id in selected)
     composition_revision = composition_inventory.report_revision
     composition_ids = (
@@ -383,7 +383,7 @@ def plan_cleanup(
     if policy == "final":
         import voicerender
 
-        owner_groups = voicerender.inspect_bundle_audio_artifacts(
+        owner_groups = cast(Any, voicerender).inspect_bundle_audio_artifacts(
             workspace,
             variant=variant,
             chapters=chapters,
@@ -445,6 +445,8 @@ def execute_cleanup(plan: CleanupPlan, *, lock_held: bool = False) -> CleanupRes
             ("No verified available intermediate artifacts were found.",),
         )
     try:
+        if plan.receipt.output is None:
+            raise ReadioError("Final output path is unavailable")
         import audioexport
 
         with audioexport.exclusive_export_lock(plan.receipt.output):
@@ -485,7 +487,7 @@ def _execute_cleanup_with_export_lock(plan: CleanupPlan) -> CleanupResult:
         try:
             import audiocompose
 
-            result = audiocompose.prune_composed_artifacts(
+            result = cast(Any, audiocompose).prune_composed_artifacts(
                 plan.composition_dir,
                 plan.composition_artifact_ids,
                 variant=plan.variant,
@@ -518,7 +520,7 @@ def _execute_cleanup_with_export_lock(plan: CleanupPlan) -> CleanupResult:
 
             for group in plan.render_groups:
                 try:
-                    result = voicerender.prune_render_artifacts(
+                    result = cast(Any, voicerender).prune_render_artifacts(
                         group.render_plan,
                         group.output_dir,
                         group.artifact_ids,
@@ -552,7 +554,7 @@ def _execute_cleanup_with_export_lock(plan: CleanupPlan) -> CleanupResult:
     after = _verify_receipt(plan)
     if not after.verified or after.identity != plan.receipt.identity:
         warnings.append("Final output receipt changed during cleanup.")
-    bytes_unlinked = sum(int(event.get("bytes_unlinked", 0)) for event in events)
+    bytes_unlinked = sum(cast(int, event.get("bytes_unlinked", 0)) for event in events)
     status: Literal["completed", "partial", "skipped"] = (
         "partial"
         if warnings
@@ -596,12 +598,12 @@ def exclusive_workflow_lock(workspace: Path) -> Iterator[None]:
             if info.st_size == 0:
                 os.write(descriptor, b"\0")
             os.lseek(descriptor, 0, os.SEEK_SET)
-            msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)
+            cast(Any, msvcrt).locking(descriptor, cast(Any, msvcrt).LK_LOCK, 1)
             try:
                 yield
             finally:
                 os.lseek(descriptor, 0, os.SEEK_SET)
-                msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+                cast(Any, msvcrt).locking(descriptor, cast(Any, msvcrt).LK_UNLCK, 1)
         else:
             fcntl.flock(descriptor, fcntl.LOCK_EX)
             try:
