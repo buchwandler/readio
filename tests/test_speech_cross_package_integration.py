@@ -135,7 +135,7 @@ def test_compiled_id_say_as_reaches_kitten_request(
     adapter = KittenSynthEngineAdapter()
     if not adapter.capabilities().supports_say_as:
         pytest.skip("Kitten adapter does not support say_as controls")
-    pytest.importorskip("kittensynth")
+    monkeypatch.setattr(adapter, "probe_api", lambda: SimpleNamespace(compatible=True))
     monkeypatch.setitem(_ADAPTERS, "kitten", adapter)
     monkeypatch.setattr(
         "voicerender.renderplan_input.resolve_voice",
