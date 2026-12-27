@@ -51,7 +51,7 @@ jobs:
               if Requirement(value).name.lower() == "audioexport"
           ]
           assert len(requirements) == 1, requirements
-          assert requirements[0].specifier == SpecifierSet(">=0.1.9,<0.2"), requirements[0]
+          assert requirements[0].specifier == SpecifierSet(">=0.1.10,<0.2"), requirements[0]
           PY
       - name: Validate release version
         env:
