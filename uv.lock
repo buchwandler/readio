@@ -151,7 +151,7 @@ wheels = [
 
 [[package]]
 name = "audiocompose"
-version = "0.3.14"
+version = "0.3.15"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "audiosig" },
@@ -161,9 +161,9 @@ dependencies = [
     { name = "renderplan" },
     { name = "tomli", marker = "python_full_version < '3.11'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bb/d0/fc8e40e9e22865cb583868b2a58280a6e43e8a3820f83f8e1e2f8d7b7c47/audiocompose-0.3.14.tar.gz", hash = "sha256:1eee38cc5f91bec50a21c612cac8de4acbb1ee426d843d863f3a52b2678db3f7", size = 260581, upload-time = "2026-12-19T20:23:23.612Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/9e/4a96d2d02008248b96f3d7bf83b66293bf123050bc192b1b18eb7b42ed38/audiocompose-0.3.15.tar.gz", hash = "sha256:60ab1610f553bc031d0e7fa474f0164db0120cb9d7f2abf3b42dd48b5c9b18f6", size = 270157, upload-time = "2026-12-27T15:21:08.043Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4d/33/935fb1e62d9325ac89d7101f097f8750e26f89abba5007d2cc156c4e40cb/audiocompose-0.3.14-py3-none-any.whl", hash = "sha256:aaa30b6a43189e0e6d292c9f165d3845de041d1c0eb0e1766b63d97388bee4a7", size = 141307, upload-time = "2026-12-19T20:23:22.595Z" },
+    { url = "https://files.pythonhosted.org/packages/97/13/17dd4e69bcceb45125663b9ab41b7030ae94f8b79dadc8adaaf9e75e3b7e/audiocompose-0.3.15-py3-none-any.whl", hash = "sha256:f259ff1a2e1d27934db00c4dd7616db14d2fd7d1a847c0c0319b72f26488dfa2", size = 148829, upload-time = "2026-12-27T15:21:06.895Z" },
 ]
 
 [[package]]
@@ -4482,7 +4482,7 @@ wheels = [
 
 [[package]]
 name = "voicerender"
-version = "0.2.18"
+version = "0.2.19"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -4495,9 +4495,9 @@ dependencies = [
     { name = "tomlkit" },
     { name = "voicefolio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3e/ff/4409c57bf5ed01bee95754adbc69faa88fed1d8cc3744c8e0c8e4f8da339/voicerender-0.2.18.tar.gz", hash = "sha256:319bf5997663ca41272f4ebbabcac89223c8a906f49ab2f0b231e6f36c328214", size = 1659592, upload-time = "2026-12-25T19:48:00.302Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/69/a9/7892986745f39db1c5ac67b4ff3815fb4824227841d2cac686a00d7ed6d0/voicerender-0.2.19.tar.gz", hash = "sha256:62aa857f5c8fa80312bb7195f0c7088fae049d6975fbcdab857731921c0e543d", size = 2117168, upload-time = "2026-12-27T13:31:32.399Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3f/65/7a01915a4aeac8e776f433fe2c3476771672d693106a6b8e744bcdeede62/voicerender-0.2.18-py3-none-any.whl", hash = "sha256:1c84f745394374e5418edf353efe43eedcfce1e87b4b021de47b6e10b59312d5", size = 313440, upload-time = "2026-12-25T19:47:59.209Z" },
+    { url = "https://files.pythonhosted.org/packages/25/74/1e6ead5f30814387be3601025a41c9de404c04d8ede06d7317883f85f089/voicerender-0.2.19-py3-none-any.whl", hash = "sha256:39a90efedff59bcb04de597b17524074c3a28b94539a6eacb70db0bddca58a2b", size = 319647, upload-time = "2026-12-27T13:31:31.293Z" },
 ]
 
 [package.optional-dependencies]
