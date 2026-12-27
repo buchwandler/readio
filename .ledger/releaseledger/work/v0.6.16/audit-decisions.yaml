@@ -1,0 +1,65 @@
+rows:
+  - sha: f6c17a52b2ddf9c622faf5b467cf65936ad6cd42
+    inspected: true
+    inspected_paths:
+      - .github/workflows/audio-e2e.yml
+      - .github/workflows/python-publish.yml
+      - .github/workflows/tests.yml
+      - .ledger/releaseledger/data/ledgers/main/events/events.jsonl
+      - .ledger/releaseledger/data/ledgers/main/releases/v0.6.15/entries/entry-0004.md
+      - .ledger/releaseledger/data/ledgers/main/releases/v0.6.15/release.md
+      - docs/api.md
+      - docs/changelog.md
+      - pyproject.toml
+      - readio/api/__init__.py
+      - readio/api/serialization.py
+      - readio/api/service.py
+      - readio/api/types.py
+      - readio/integrations/audioexport.py
+      - readio/integrations/voicerender.py
+      - readio/render_workflow.py
+      - readio/retention.py
+      - readio/speech.py
+      - tests/test_packaging_metadata.py
+      - tests/test_pronunciation_api.py
+      - tests/test_render_workflow_persistent.py
+      - tests/test_retention.py
+      - tests/test_speech.py
+      - tests/test_speech_cross_package_integration.py
+      - uv.lock
+    observed_behavior: "Adds retention policies, verified cleanup and final-output reuse; updates specialist minimum versions and accepts renderer profile bindings."
+    public_impact: public
+    decision: accepted
+    target_entry_key: retention
+    notes: ""
+    stale: false
+  - sha: be94a1e3751a3d5b368c97087581dd5342be16a4
+    inspected: true
+    inspected_paths:
+      - .ledger/releaseledger/data/ledgers/main/releases/v0.6.15/entries/entry-0004.md
+      - docs/changelog.md
+      - readio/api/__init__.py
+      - readio/api/service.py
+      - readio/integrations/voicerender.py
+      - readio/render_workflow.py
+      - readio/retention.py
+      - tests/test_pronunciation_api.py
+      - tests/test_retention.py
+    observed_behavior: "Formats Python code and tests without changing behavior; updates release note formatting."
+    public_impact: internal
+    decision: internal
+    target_entry_key: null
+    target_entry_id: null
+    notes: ""
+    stale: false
+  - sha: b04b6b10a1a46b4e3b227f0249bd87b92847ef58
+    inspected: true
+    inspected_paths:
+      - uv.lock
+    observed_behavior: "Updates dependency lockfile resolution metadata."
+    public_impact: internal
+    decision: internal
+    target_entry_key: null
+    target_entry_id: null
+    notes: ""
+    stale: false

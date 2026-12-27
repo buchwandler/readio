@@ -1,0 +1,90 @@
+ uv.lock | 34 +++++++++++++++++-----------------
+ 1 file changed, 17 insertions(+), 17 deletions(-)
+
+diff --git a/uv.lock b/uv.lock
+index 10b02a5..ad0d6ad 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -168,15 +168,15 @@ wheels = [
+
+ [[package]]
+ name = "audioexport"
+-version = "0.1.8"
++version = "0.1.10"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+     { name = "langcodes" },
+     { name = "tomli", marker = "python_full_version < '3.11'" },
+ ]
+-sdist = { url = "https://files.pythonhosted.org/packages/f7/61/53b0bf2d4762e33e880e89a5081472cb91fd92440e6860027aa1ffed2e2f/audioexport-0.1.8.tar.gz", hash = "sha256:4d95859e10196ecca3c4571be7b6aca5c23835210a3ef565b9053751b3901fce", size = 73665, upload-time = "2026-11-12T21:29:58.276Z" }
++sdist = { url = "https://files.pythonhosted.org/packages/9f/d6/2fa03190ee9ec765bb0a7450de0b829916a12d95535d545d4c9ee3dfed13/audioexport-0.1.10.tar.gz", hash = "sha256:4a3e74d372997b5557ee0ddbf96681a3611542b142ad62499c0eeaec5746c0c3", size = 149278, upload-time = "2026-12-27T08:39:32.634Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/55/4f/00e6360c4e58e1b0297da839e128dc716d7572550638ac51f1fb3acbca0e/audioexport-0.1.8-py3-none-any.whl", hash = "sha256:7fe7bdca9a1437ce4f749e95fbe75a1a971d9bd2410e2c8c70086c87343583fc", size = 77592, upload-time = "2026-11-12T21:29:57.168Z" },
++    { url = "https://files.pythonhosted.org/packages/4d/52/6bc88b4533542760311fc227a874cf6fa3d9615e6bcd9ad8edfbc41213af/audioexport-0.1.10-py3-none-any.whl", hash = "sha256:2a25887d73536636ec8b3a4973e2bdcd9064e148219f59fbfd1164b086aa45d1", size = 80488, upload-time = "2026-12-27T08:39:31.662Z" },
+ ]
+
+ [[package]]
+@@ -1303,7 +1303,7 @@ name = "librt"
+ version = "0.17.0"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+-    { name = "mypy-extensions" },
++    { name = "mypy-extensions", marker = "python_full_version < '3.15' or platform_python_implementation != 'PyPy'" },
+ ]
+ sdist = { url = "https://files.pythonhosted.org/packages/ed/82/9b31a8cd0fe33fde43132f43d2dab766976afc0d3d0763ea6082c4385b22/librt-0.17.0.tar.gz", hash = "sha256:fd18d1f708f78577556a7d76505048b9e3ad6ff61b8d9c91616a5a3f1e6c770b", size = 240190, upload-time = "2026-11-19T14:10:49.327Z" }
+ wheels = [
+@@ -3083,8 +3083,8 @@ supertonic = [
+
+ [package.metadata]
+ requires-dist = [
+-    { name = "audiocompose", specifier = ">=0.3.13,<0.4" },
+-    { name = "audioexport", specifier = ">=0.1.8,<0.2" },
++    { name = "audiocompose", specifier = ">=0.3.14,<0.4" },
++    { name = "audioexport", specifier = ">=0.1.9,<0.2" },
+     { name = "build", marker = "extra == 'dev'", specifier = ">=1.2" },
+     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.28,<2" },
+     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
+@@ -3098,14 +3098,14 @@ requires-dist = [
+     { name = "tomli", marker = "python_full_version < '3.11' and extra == 'dev'", specifier = ">=2.0" },
+     { name = "utterplan", specifier = ">=0.6.19,<0.7" },
+     { name = "utterplan", extras = ["spacy"], marker = "extra == 'spacy'", specifier = ">=0.6.19,<0.7" },
+-    { name = "voicerender", specifier = ">=0.2.17,<0.3" },
+-    { name = "voicerender", extras = ["inflect"], marker = "extra == 'inflect'", specifier = ">=0.2.17,<0.3" },
+-    { name = "voicerender", extras = ["kitten"], marker = "extra == 'kitten'", specifier = ">=0.2.17,<0.3" },
+-    { name = "voicerender", extras = ["kokoro"], marker = "extra == 'kokoro'", specifier = ">=0.2.17,<0.3" },
+-    { name = "voicerender", extras = ["mimo"], marker = "extra == 'mimo'", specifier = ">=0.2.17,<0.3" },
+-    { name = "voicerender", extras = ["piper"], marker = "extra == 'piper'", specifier = ">=0.2.17,<0.3" },
+-    { name = "voicerender", extras = ["pocket"], marker = "extra == 'pocket'", specifier = ">=0.2.17,<0.3" },
+-    { name = "voicerender", extras = ["supertonic"], marker = "extra == 'supertonic'", specifier = ">=0.2.17,<0.3" },
++    { name = "voicerender", specifier = ">=0.2.18,<0.3" },
++    { name = "voicerender", extras = ["inflect"], marker = "extra == 'inflect'", specifier = ">=0.2.18,<0.3" },
++    { name = "voicerender", extras = ["kitten"], marker = "extra == 'kitten'", specifier = ">=0.2.18,<0.3" },
++    { name = "voicerender", extras = ["kokoro"], marker = "extra == 'kokoro'", specifier = ">=0.2.18,<0.3" },
++    { name = "voicerender", extras = ["mimo"], marker = "extra == 'mimo'", specifier = ">=0.2.18,<0.3" },
++    { name = "voicerender", extras = ["piper"], marker = "extra == 'piper'", specifier = ">=0.2.18,<0.3" },
++    { name = "voicerender", extras = ["pocket"], marker = "extra == 'pocket'", specifier = ">=0.2.18,<0.3" },
++    { name = "voicerender", extras = ["supertonic"], marker = "extra == 'supertonic'", specifier = ">=0.2.18,<0.3" },
+ ]
+ provides-extras = ["spacy", "documents", "mcp", "kokoro", "piper", "pocket", "kitten", "supertonic", "inflect", "mimo", "dev"]
+
+@@ -4482,7 +4482,7 @@ wheels = [
+
+ [[package]]
+ name = "voicerender"
+-version = "0.2.17"
++version = "0.2.18"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+@@ -4495,9 +4495,9 @@ dependencies = [
+     { name = "tomlkit" },
+     { name = "voicefolio" },
+ ]
+-sdist = { url = "https://files.pythonhosted.org/packages/7f/79/a74727d9a73030573ae70533a6eb8e22da8166c56e2c7eb0536b91500bc9/voicerender-0.2.17.tar.gz", hash = "sha256:c8ee3decab887e091305e25e41245336b0190cc6fce61990ea93ad1e4a5ee44e", size = 1651398, upload-time = "2026-12-25T08:33:09.049Z" }
++sdist = { url = "https://files.pythonhosted.org/packages/3e/ff/4409c57bf5ed01bee95754adbc69faa88fed1d8cc3744c8e0c8e4f8da339/voicerender-0.2.18.tar.gz", hash = "sha256:319bf5997663ca41272f4ebbabcac89223c8a906f49ab2f0b231e6f36c328214", size = 1659592, upload-time = "2026-12-25T19:48:00.302Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/f1/56/970aa8fa953aba4245fcf59a9a8d3a8a614ce49354c9b327c797d2a946b0/voicerender-0.2.17-py3-none-any.whl", hash = "sha256:f685d19607cface1caae9ea85fc544fcbb71d81c7ce5cca48ba3468e23549862", size = 313223, upload-time = "2026-12-25T08:33:07.562Z" },
++    { url = "https://files.pythonhosted.org/packages/3f/65/7a01915a4aeac8e776f433fe2c3476771672d693106a6b8e744bcdeede62/voicerender-0.2.18-py3-none-any.whl", hash = "sha256:1c84f745394374e5418edf353efe43eedcfce1e87b4b021de47b6e10b59312d5", size = 313440, upload-time = "2026-12-25T19:47:59.209Z" },
+ ]
+
+ [package.optional-dependencies]

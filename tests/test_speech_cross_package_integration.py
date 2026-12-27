@@ -133,6 +133,9 @@ def test_compiled_id_say_as_reaches_kitten_request(
     render_plan = utterplan_integration.build_render_plan(compiled.plan, profile)
     item = render_plan.speech[0]
     adapter = KittenSynthEngineAdapter()
+    if not adapter.capabilities().supports_say_as:
+        pytest.skip("Kitten adapter does not support say_as controls")
+    pytest.importorskip("kittensynth")
     monkeypatch.setitem(_ADAPTERS, "kitten", adapter)
     monkeypatch.setattr(
         "voicerender.renderplan_input.resolve_voice",

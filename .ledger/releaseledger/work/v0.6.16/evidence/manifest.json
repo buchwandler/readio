@@ -1,0 +1,80 @@
+{
+  "candidate_count": 3,
+  "candidates": [
+    {
+      "additions": 6107,
+      "deletions": 36,
+      "patch_file": "f6c17a52b2ddf9c622faf5b467cf65936ad6cd42.patch",
+      "patch_sha256": "2bbd53379bb6438e9f9bcded2e9a34ee983eec13d498356681fda10be01d92f1",
+      "paths": [
+        ".github/workflows/audio-e2e.yml",
+        ".github/workflows/python-publish.yml",
+        ".github/workflows/tests.yml",
+        ".ledger/releaseledger/data/ledgers/main/events/events.jsonl",
+        ".ledger/releaseledger/data/ledgers/main/releases/v0.6.15/entries/entry-0004.md",
+        ".ledger/releaseledger/data/ledgers/main/releases/v0.6.15/release.md",
+        "docs/api.md",
+        "docs/changelog.md",
+        "pyproject.toml",
+        "readio/api/__init__.py",
+        "readio/api/serialization.py",
+        "readio/api/service.py",
+        "readio/api/types.py",
+        "readio/integrations/audioexport.py",
+        "readio/integrations/voicerender.py",
+        "readio/render_workflow.py",
+        "readio/retention.py",
+        "readio/speech.py",
+        "tests/test_packaging_metadata.py",
+        "tests/test_pronunciation_api.py",
+        "tests/test_render_workflow_persistent.py",
+        "tests/test_retention.py",
+        "tests/test_speech.py",
+        "tests/test_speech_cross_package_integration.py",
+        "uv.lock"
+      ],
+      "sha": "f6c17a52b2ddf9c622faf5b467cf65936ad6cd42",
+      "short_sha": "f6c17a5",
+      "source_ref": "git:f6c17a52b2ddf9c622faf5b467cf65936ad6cd42"
+    },
+    {
+      "additions": 60,
+      "deletions": 42,
+      "patch_file": "be94a1e3751a3d5b368c97087581dd5342be16a4.patch",
+      "patch_sha256": "b7a79bb19279b37f7f2b82353854c4744238be9acf6a461fa5ab156275985515",
+      "paths": [
+        ".ledger/releaseledger/data/ledgers/main/releases/v0.6.15/entries/entry-0004.md",
+        "docs/changelog.md",
+        "readio/api/__init__.py",
+        "readio/api/service.py",
+        "readio/integrations/voicerender.py",
+        "readio/render_workflow.py",
+        "readio/retention.py",
+        "tests/test_pronunciation_api.py",
+        "tests/test_retention.py"
+      ],
+      "sha": "be94a1e3751a3d5b368c97087581dd5342be16a4",
+      "short_sha": "be94a1e",
+      "source_ref": "git:be94a1e3751a3d5b368c97087581dd5342be16a4"
+    },
+    {
+      "additions": 17,
+      "deletions": 17,
+      "patch_file": "b04b6b10a1a46b4e3b227f0249bd87b92847ef58.patch",
+      "patch_sha256": "c2abe512210e3368334258d8965f2a8bd7c16b830cab71a39d99dd540a4dc25f",
+      "paths": ["uv.lock"],
+      "sha": "b04b6b10a1a46b4e3b227f0249bd87b92847ef58",
+      "short_sha": "b04b6b1",
+      "source_ref": "git:b04b6b10a1a46b4e3b227f0249bd87b92847ef58"
+    }
+  ],
+  "git_base_ref": "aea92f5abeabf277607373e26a736e30668f8a5f",
+  "git_base_sha": "aea92f5abeabf277607373e26a736e30668f8a5f",
+  "git_head_ref": "b04b6b10a1a46b4e3b227f0249bd87b92847ef58",
+  "git_head_sha": "b04b6b10a1a46b4e3b227f0249bd87b92847ef58",
+  "git_object_format": "sha1",
+  "include_merges": "nontrivial",
+  "object_type": "git_evidence_manifest",
+  "release_version": "v0.6.16",
+  "schema_version": 1
+}

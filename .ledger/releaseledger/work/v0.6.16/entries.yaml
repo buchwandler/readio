@@ -1,0 +1,83 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: v0.6.16
+git_base_ref: aea92f5abeabf277607373e26a736e30668f8a5f
+git_base_sha: aea92f5abeabf277607373e26a736e30668f8a5f
+git_head_ref: b04b6b10a1a46b4e3b227f0249bd87b92847ef58
+git_head_sha: b04b6b10a1a46b4e3b227f0249bd87b92847ef58
+git_object_format: sha1
+include_merges: nontrivial
+entries:
+  - kind: added
+    summary: ""
+    status: draft
+    source_refs:
+      - git:f6c17a52b2ddf9c622faf5b467cf65936ad6cd42
+    paths:
+      - .github/workflows/audio-e2e.yml
+      - .github/workflows/python-publish.yml
+      - .github/workflows/tests.yml
+      - .ledger/releaseledger/data/ledgers/main/events/events.jsonl
+      - .ledger/releaseledger/data/ledgers/main/releases/v0.6.15/entries/entry-0004.md
+      - .ledger/releaseledger/data/ledgers/main/releases/v0.6.15/release.md
+      - docs/api.md
+      - docs/changelog.md
+      - pyproject.toml
+      - readio/api/__init__.py
+      - readio/api/serialization.py
+      - readio/api/service.py
+      - readio/api/types.py
+      - readio/integrations/audioexport.py
+      - readio/integrations/voicerender.py
+      - readio/render_workflow.py
+      - readio/retention.py
+      - readio/speech.py
+      - tests/test_packaging_metadata.py
+      - tests/test_pronunciation_api.py
+      - tests/test_render_workflow_persistent.py
+      - tests/test_retention.py
+      - tests/test_speech.py
+      - tests/test_speech_cross_package_integration.py
+      - uv.lock
+    sources:
+      - git:f6c17a52b2ddf9c622faf5b467cf65936ad6cd42
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"
+  - kind: internal
+    summary: ""
+    status: draft
+    source_refs:
+      - git:be94a1e3751a3d5b368c97087581dd5342be16a4
+    paths:
+      - .ledger/releaseledger/data/ledgers/main/releases/v0.6.15/entries/entry-0004.md
+      - docs/changelog.md
+      - readio/api/__init__.py
+      - readio/api/service.py
+      - readio/integrations/voicerender.py
+      - readio/render_workflow.py
+      - readio/retention.py
+      - tests/test_pronunciation_api.py
+      - tests/test_retention.py
+    sources:
+      - git:be94a1e3751a3d5b368c97087581dd5342be16a4
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"
+  - kind: internal
+    summary: ""
+    status: draft
+    source_refs:
+      - git:b04b6b10a1a46b4e3b227f0249bd87b92847ef58
+    paths:
+      - uv.lock
+    sources:
+      - git:b04b6b10a1a46b4e3b227f0249bd87b92847ef58
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"
