@@ -229,7 +229,9 @@ def inspect_storage(
     try:
         import audiocompose
 
-        inventory = cast(Any, audiocompose).inspect_composed_artifacts(compose_root, variant=variant)
+        inventory = cast(Any, audiocompose).inspect_composed_artifacts(
+            compose_root, variant=variant
+        )
         for item in inventory.artifacts:
             artifacts.append(
                 RetentionArtifact(
@@ -371,7 +373,9 @@ def plan_cleanup(
         raise ReadioError("AudioExport receipt does not identify a cleanup selection")
     import audiocompose
 
-    composition_inventory = cast(Any, audiocompose).inspect_composed_artifacts(compose_root, variant=variant)
+    composition_inventory = cast(Any, audiocompose).inspect_composed_artifacts(
+        compose_root, variant=variant
+    )
     composed = tuple(item for item in composition_inventory.artifacts if item.unit_id in selected)
     composition_revision = composition_inventory.report_revision
     composition_ids = (
