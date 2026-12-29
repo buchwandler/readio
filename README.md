@@ -109,9 +109,10 @@ audioexport bundle export novel.ssmd-bundle --variant "$VARIANT" --output novel.
 
 ```bash
 readio speak --voice kokoro:v1.0/af_heart --lang en-US "Hello from Readio."
+readio speak --voice pocket:english_2026-10/kokoro:af_heart --lang en-US "Hello from Pocket Kokoro."
 ```
 
-`speak` sends literal text through VoiceRender and plays the returned audio locally by default. Use `--output FILE.wav --no-play` to save without playback. Readio also retains playback and audio I/O helpers for Python callers.
+Full selectors use `ENGINE:TARGET[/VOICE]`; colons inside `VOICE` are part of the voice ID. For example, `pocket:english_2026-10/kokoro:af_heart` selects engine `pocket`, target `english_2026-10`, and voice `kokoro:af_heart`. `speak` sends literal text through VoiceRender and plays the returned audio locally by default. Use `--output FILE.wav --no-play` to save without playback. Readio also retains playback and audio I/O helpers for Python callers.
 
 ## ONNX Runtime controls
 

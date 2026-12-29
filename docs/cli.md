@@ -152,11 +152,12 @@ Keep the two artifacts separate: review the generated `*.renderprofile.toml`, th
 
 ```bash
 readio speak --voice kokoro:v1.0/af_heart --lang en-US "Hello."
+readio speak --voice pocket:english_2026-10/kokoro:af_heart --lang en-US "Hello from Pocket Kokoro."
 readio speak --profile narrator.renderprofile.toml --role narrator \
   --output greeting.wav --no-play "Hello."
 ```
 
-`speak` synthesizes literal text through VoiceRender and plays by default. `--output` writes WAV and `--no-play` skips local playback. Use `--json` for a machine-readable result.
+Full selectors use `ENGINE:TARGET[/VOICE]`; colons inside `VOICE` are preserved as part of the voice ID. For example, `pocket:english_2026-10/kokoro:af_heart` selects engine `pocket`, target `english_2026-10`, and voice `kokoro:af_heart`. `speak` synthesizes literal text through VoiceRender and plays by default. `--output` writes WAV and `--no-play` skips local playback. Use `--json` for a machine-readable result.
 
 ## Pronunciation sources
 

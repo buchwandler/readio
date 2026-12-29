@@ -4482,7 +4482,7 @@ wheels = [
 
 [[package]]
 name = "voicerender"
-version = "0.2.20"
+version = "0.2.21"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -4495,9 +4495,9 @@ dependencies = [
     { name = "tomlkit" },
     { name = "voicefolio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b9/19/d114ec27bcbd355c7cbbe3d3cd5e80bab7b52fe6b9dd1502b72a5ff31e08/voicerender-0.2.20.tar.gz", hash = "sha256:b3f43494f51248bddc4140bac20ff5f24c6b8cca59a016ff4c865501de7f68e2", size = 2126898, upload-time = "2026-12-29T12:01:29.034Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/12/78/ed54eeea1dc6b30706b372f614e0b7447a38c397c5202d4ecb95ca564428/voicerender-0.2.21.tar.gz", hash = "sha256:40c490c533ca632ca17e1c7c6e2aa156fb5bb11793328608ff09f01ca92963a4", size = 2129790, upload-time = "2026-12-29T20:34:03.575Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/29/2b/1fe3d5a278e2ea68fa68004726989f4b4b6a0f800d423ad7a4e2e6e0836a/voicerender-0.2.20-py3-none-any.whl", hash = "sha256:7fbea0b3ea82ddff7a51fa5286639c6c7f21c9ea7590d59d653a3ef3b2aa9f91", size = 319725, upload-time = "2026-12-29T12:01:27.797Z" },
+    { url = "https://files.pythonhosted.org/packages/43/cf/8e618d728c155281eba41ee0951aea267acb9723dd567bedfcb029ddacc6/voicerender-0.2.21-py3-none-any.whl", hash = "sha256:c52e112a495bb5e2bc17e227288246d7ea015ad7efac54c5d157ff7a1cefeead", size = 319757, upload-time = "2026-12-29T20:34:02.515Z" },
 ]
 
 [package.optional-dependencies]
