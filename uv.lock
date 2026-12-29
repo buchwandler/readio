@@ -2288,7 +2288,7 @@ wheels = [
 
 [[package]]
 name = "onnxvoice"
-version = "0.2.17"
+version = "0.2.19"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -2297,9 +2297,9 @@ dependencies = [
     { name = "platformdirs", version = "4.12.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "platformdirs", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/67/20/703d1fff5ac6963b5d3f3b0690813b5345111fb82834769ce000dc863074/onnxvoice-0.2.17.tar.gz", hash = "sha256:aa0d37330e36ff88419ac9bbc0add5a3ddb339f7d8b93e6861b62d9e89a723ef", size = 2066796, upload-time = "2026-11-06T06:06:46.632Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/46/88/675526e71b6b8c8b74d7da97c15c10a8a89a1daef9b390181dbba5787238/onnxvoice-0.2.19.tar.gz", hash = "sha256:474afbb5b6f0e1ca3fac21649708291e6d104ebe784de0517b1a8e4f9282a82b", size = 2102303, upload-time = "2026-12-29T07:02:24.38Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/61/8f/2a4bc65bfb7450245ed18fbd958b965b0381d79472cbb0b895bb65cd9a45/onnxvoice-0.2.17-py3-none-any.whl", hash = "sha256:7e7a2296250722a4a9d90613c8b2549168f487a0ce8f1c488f9b31c266e1236f", size = 326718, upload-time = "2026-11-06T06:06:45.225Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/8b/64f2e226eda49283f2991cb762f4c03178506f5e9ba760adb68b32603218/onnxvoice-0.2.19-py3-none-any.whl", hash = "sha256:3ab24d8a065576681e6daca894b79dd74d2f8ed92a4fff4e3875ec7bbe12d45b", size = 345854, upload-time = "2026-12-29T07:02:22.996Z" },
 ]
 
 [package.optional-dependencies]
@@ -2418,7 +2418,7 @@ wheels = [
 
 [[package]]
 name = "pocketsynth"
-version = "0.2.6"
+version = "0.2.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -2429,9 +2429,9 @@ dependencies = [
     { name = "sentencepiece" },
     { name = "voicefolio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6f/b8/1b1bb2401c4155e417f5f5a37c6b61c867d712640edc94faf3d90d7ad375/pocketsynth-0.2.6.tar.gz", hash = "sha256:16f5d315bcb6f64bce94e0e306c8eea252ecd0c4eeb76e928ef367a4db6479da", size = 264992, upload-time = "2026-10-14T15:32:20.776Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/46/5a/4836a59664d95b6b11e9f4f616516944853a905234b947632a52c8765a67/pocketsynth-0.2.8.tar.gz", hash = "sha256:8deecf645854bc17cfd12f1b6e77d0ad1031eab012f0a166c03d3db7e2de3b7d", size = 302052, upload-time = "2026-12-29T08:49:08.19Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/69/bd/1bec501f0a5745987260e442f3e1c3e47b7fa2f72e7a19bfac7882338aa0/pocketsynth-0.2.6-py3-none-any.whl", hash = "sha256:6a5f81742aec9555bfdf063b28ad9eb54c3772c2301bd9aed499a28331012657", size = 50095, upload-time = "2026-10-14T15:32:19.774Z" },
+    { url = "https://files.pythonhosted.org/packages/be/ea/0aa5571e87b1f623b1c036d7fa7673f6db22d1d27b39d46a9fcf0da214fb/pocketsynth-0.2.8-py3-none-any.whl", hash = "sha256:86bce5e08bf5891d573ec321f4f77376f1523c4ebcff0c2db3287a1a41f400d9", size = 51422, upload-time = "2026-12-29T08:49:07.145Z" },
 ]
 
 [package.optional-dependencies]
@@ -4482,7 +4482,7 @@ wheels = [
 
 [[package]]
 name = "voicerender"
-version = "0.2.19"
+version = "0.2.20"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -4495,9 +4495,9 @@ dependencies = [
     { name = "tomlkit" },
     { name = "voicefolio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/69/a9/7892986745f39db1c5ac67b4ff3815fb4824227841d2cac686a00d7ed6d0/voicerender-0.2.19.tar.gz", hash = "sha256:62aa857f5c8fa80312bb7195f0c7088fae049d6975fbcdab857731921c0e543d", size = 2117168, upload-time = "2026-12-27T13:31:32.399Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b9/19/d114ec27bcbd355c7cbbe3d3cd5e80bab7b52fe6b9dd1502b72a5ff31e08/voicerender-0.2.20.tar.gz", hash = "sha256:b3f43494f51248bddc4140bac20ff5f24c6b8cca59a016ff4c865501de7f68e2", size = 2126898, upload-time = "2026-12-29T12:01:29.034Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/25/74/1e6ead5f30814387be3601025a41c9de404c04d8ede06d7317883f85f089/voicerender-0.2.19-py3-none-any.whl", hash = "sha256:39a90efedff59bcb04de597b17524074c3a28b94539a6eacb70db0bddca58a2b", size = 319647, upload-time = "2026-12-27T13:31:31.293Z" },
+    { url = "https://files.pythonhosted.org/packages/29/2b/1fe3d5a278e2ea68fa68004726989f4b4b6a0f800d423ad7a4e2e6e0836a/voicerender-0.2.20-py3-none-any.whl", hash = "sha256:7fbea0b3ea82ddff7a51fa5286639c6c7f21c9ea7590d59d653a3ef3b2aa9f91", size = 319725, upload-time = "2026-12-29T12:01:27.797Z" },
 ]
 
 [package.optional-dependencies]

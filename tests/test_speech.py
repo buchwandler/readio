@@ -808,6 +808,41 @@ def test_direct_speak_resolves_pronunciation_before_profile_creation(
     assert calls[1][1]["options"] == {"speed": 1.2, "lexicons": ["canonical-lexicon"]}
 
 
+def test_pocket_voice_selector_creates_render_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import readio.integrations.voicerender as render_adapter
+
+    created: list[dict[str, Any]] = []
+    profile = SimpleNamespace(profile_id="pocket-profile")
+    monkeypatch.setattr(
+        render_adapter,
+        "create_render_profile",
+        lambda **options: created.append(options) or profile,
+    )
+
+    resolved = speech._profile_for_request(
+        SpeakRequest(
+            text="I see interfered decisions.",
+            voice="pocket:english_2026-10/alba",
+        )
+    )
+
+    assert resolved is profile
+    assert created == [
+        {
+            "engine": "pocket",
+            "target_id": "english_2026-10",
+            "language": "en-US",
+            "role": "narrator",
+            "voice": "alba",
+            "speaker": None,
+            "options": {},
+            "offline": False,
+            "refresh": False,
+        }
+    ]
+
 def test_speak_convenience_function_builds_pronunciation_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
