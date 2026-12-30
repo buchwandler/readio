@@ -121,6 +121,106 @@ def test_render_raises_for_failed_book_bundle_result(
     assert str(error.cause) == error_message
 
 
+@pytest.mark.parametrize("with_deferred_emphasis", [False, True])
+def test_render_refines_all_capacity_failures_and_preserves_other_preflight_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_deferred_emphasis: bool
+) -> None:
+    from readio import pipeline
+
+    workspace = _workspace(tmp_path, "book")
+    first = SimpleNamespace(
+        status="failed",
+        error_code="preflight.replan",
+        error_type="PreflightReplanError",
+        error_message=(
+            "RenderPlan preflight requires replanning (25 checks); "
+            "segment 11 measured 63/50 model_tokens; segment 161 measured 53/50"
+            + (
+                " with 2 emphasis controls deferred to composition."
+                if with_deferred_emphasis
+                else "."
+            )
+        ),
+        error_segment_number=11,
+        error_segment_id="segment-11",
+        id="chapter-5",
+        source_number=5,
+    )
+    another_capacity_failure = SimpleNamespace(
+        status="failed",
+        error_code="preflight.replan",
+        error_type="PreflightReplanError",
+        error_message="RenderPlan preflight requires replanning.",
+        error_segment_number=6,
+        error_segment_id="segment-6",
+        id="chapter-8",
+        source_number=8,
+    )
+    unsupported_control = SimpleNamespace(
+        status="failed",
+        error_code="preflight.reject",
+        error_type="PreflightRejectedError",
+        error_message="Engine 'pocket' does not support say_as='characters'.",
+        error_segment_number=73,
+        error_segment_id="segment-73",
+        id="chapter-6",
+        source_number=6,
+    )
+    first_result = voicerender.BundleRenderResult(
+        kind="book",
+        value=SimpleNamespace(
+            outcomes=(unsupported_control, first, another_capacity_failure),
+            failed=3,
+            partial_chapters=0,
+            exit_code=1,
+        ),
+    )
+    remaining_result = voicerender.BundleRenderResult(
+        kind="book",
+        value=SimpleNamespace(
+            outcomes=(unsupported_control,),
+            failed=1,
+            partial_chapters=0,
+            exit_code=1,
+        ),
+    )
+    render_results = [first_result, remaining_result]
+    replan_calls: list[dict[str, object]] = []
+
+    def render_bundle(*_args: object, **_kwargs: object) -> object:
+        return render_results.pop(0)
+
+    def replan_bundle(
+        actual_workspace: WorkspaceRef,
+        *,
+        variant: str,
+        chapters: str,
+        **_kwargs: object,
+    ) -> object:
+        replan_calls.append(
+            {"workspace": actual_workspace.root, "variant": variant, "chapters": chapters}
+        )
+        return SimpleNamespace(failed=0)
+
+    monkeypatch.setattr(voicerender, "render_bundle", render_bundle)
+    monkeypatch.setattr(pipeline, "replan_bundle", replan_bundle, raising=False)
+
+    with pytest.raises(WorkflowStageError) as caught:
+        render(
+            workspace,
+            VoiceRenderRequest(
+                variant="narrator--profile",
+                chapters="5-17",
+                emphasis_policy="defer-to-compose",
+            ),
+        )
+
+    assert caught.value.details["specialist_code"] == "preflight.reject"
+    assert len(render_results) == 0
+    assert replan_calls == [
+        {"workspace": workspace.root, "variant": "narrator--profile", "chapters": "5,8"}
+    ]
+
 def test_render_raises_for_failed_document_bundle_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

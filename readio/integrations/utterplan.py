@@ -54,6 +54,27 @@ def render_bundle_plan(
         on_progress=on_progress,
     )
 
+def replan_bundle(
+    workspace: WorkspaceRef,
+    *,
+    variant: str,
+    chapters: str,
+    renderplan_root: Path | None = None,
+    voicerender_root: Path | None = None,
+    on_progress: ProgressCallback = None,
+) -> Any:
+    """Refine selected active RenderPlans using VoiceRender's stored preflight feedback."""
+    return utterplan.replan_bundle(
+        workspace.root,
+        variant=variant,
+        chapters=chapters,
+        renderplan_root=renderplan_root,
+        voicerender_root=voicerender_root,
+        on_progress=on_progress,
+    )
+
+
+
 
 def inspect_bundle_compile(
     workspace: WorkspaceRef,

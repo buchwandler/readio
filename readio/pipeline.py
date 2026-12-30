@@ -17,12 +17,13 @@ from readio.api.types import (
 from readio.errors import ReadioStageError
 from readio.integrations.audiocompose import compose_bundle
 from readio.integrations.audioexport import export_bundle
-from readio.integrations.utterplan import compile_bundle, render_bundle_plan
+from readio.integrations.utterplan import compile_bundle, render_bundle_plan, replan_bundle
 from readio.integrations.voicerender import render_bundle
 from readio.progress import normalize_progress
 from readio.workspace import WorkspaceRef
 
 Callback = Callable[[PipelineEvent], None] | None
+MAX_RENDER_PLAN_REPLANS = 8
 
 
 def plan(
@@ -72,14 +73,39 @@ def render(
     *,
     on_event: Callback = None,
 ) -> Any:
-    """Render speech through VoiceRender's bundle service."""
+    """Render speech through VoiceRender, refining capacity feedback through UtterPlan."""
 
     def operation() -> Any:
-        return render_bundle(
-            workspace,
-            request,
-            on_event=normalize_progress("render", on_event),
-        )
+        replans = 0
+        while True:
+            try:
+                return render_bundle(
+                    workspace,
+                    request,
+                    on_event=normalize_progress("render", on_event),
+                )
+            except ReadioStageError as error:
+                chapters = error.details.get("replan_chapters")
+                if not isinstance(chapters, tuple) or not chapters:
+                    raise
+                if replans >= MAX_RENDER_PLAN_REPLANS:
+                    raise RuntimeError(
+                        f"VoiceRender requested more than {MAX_RENDER_PLAN_REPLANS} RenderPlan replans."
+                    ) from error
+                replanned = replan_bundle(
+                    workspace,
+                    variant=request.variant,
+                    chapters=",".join(str(chapter) for chapter in chapters),
+                    renderplan_root=request.renderplan_root,
+                    voicerender_root=request.output_root,
+                    on_progress=normalize_progress("render_plan", on_event),
+                )
+                failed = getattr(replanned, "failed", 0)
+                if failed:
+                    raise RuntimeError(
+                        f"UtterPlan could not refine {failed} selected chapter(s)."
+                    ) from error
+                replans += 1
 
     return _call_stage("render", workspace, operation)
 

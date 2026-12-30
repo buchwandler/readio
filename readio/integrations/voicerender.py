@@ -102,6 +102,17 @@ def _raise_if_render_failed(
         failed = tuple(outcome for outcome in outcomes if _value(outcome, "status") == "failed")
         primary = failed[0] if failed else value
         details = _diagnostic_details(primary)
+        replan_chapters: list[int] = []
+        for outcome in failed:
+            source_number = _value(outcome, "source_number")
+            if (
+                _value(outcome, "error_code") == "preflight.replan"
+                and isinstance(source_number, int)
+                and not isinstance(source_number, bool)
+            ):
+                replan_chapters.append(source_number)
+        if replan_chapters:
+            details["replan_chapters"] = tuple(replan_chapters)
         for key, field in (("failed_chapters", "failed"), ("partial_chapters", "partial_chapters")):
             aggregate = _value(value, field)
             if aggregate is not None:
