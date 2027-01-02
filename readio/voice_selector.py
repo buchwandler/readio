@@ -25,6 +25,10 @@ def parse_voice_selector(selector: str | None) -> VoiceSelector:
     if ":" not in value:
         return VoiceSelector(voice=value)
 
+    head, separator, voice = value.partition("/")
+    if separator and ":" in voice and "/" not in voice and "#" not in voice:
+        parsed = voicerender.parse_voice_selector(f"{head}/placeholder")
+        return VoiceSelector(engine=parsed.engine, target_id=parsed.target_id, voice=voice)
     parsed = voicerender.parse_voice_selector(value)
     return VoiceSelector(
         engine=parsed.engine,
