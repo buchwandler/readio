@@ -1,0 +1,28 @@
+ uv.lock | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/uv.lock b/uv.lock
+index eb7c542..9e6bd27 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -4482,7 +4482,7 @@ wheels = [
+
+ [[package]]
+ name = "voicerender"
+-version = "0.2.21"
++version = "0.2.22"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+@@ -4495,9 +4495,9 @@ dependencies = [
+     { name = "tomlkit" },
+     { name = "voicefolio" },
+ ]
+-sdist = { url = "https://files.pythonhosted.org/packages/12/78/ed54eeea1dc6b30706b372f614e0b7447a38c397c5202d4ecb95ca564428/voicerender-0.2.21.tar.gz", hash = "sha256:40c490c533ca632ca17e1c7c6e2aa156fb5bb11793328608ff09f01ca92963a4", size = 2129790, upload-time = "2026-12-29T20:34:03.575Z" }
++sdist = { url = "https://files.pythonhosted.org/packages/5c/4f/6637f1292dabec657369c3611414c2e244cfca6bb4f92dd88b7e3b5c3586/voicerender-0.2.22.tar.gz", hash = "sha256:2f8a3b9089223696585bf61be51db6e3978270103fa7b7362b9907e10f819a57", size = 2133544, upload-time = "2026-12-30T08:11:31.034Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/43/cf/8e618d728c155281eba41ee0951aea267acb9723dd567bedfcb029ddacc6/voicerender-0.2.21-py3-none-any.whl", hash = "sha256:c52e112a495bb5e2bc17e227288246d7ea015ad7efac54c5d157ff7a1cefeead", size = 319757, upload-time = "2026-12-29T20:34:02.515Z" },
++    { url = "https://files.pythonhosted.org/packages/0c/42/c2311680f7d2141695701a8f38e9cd5dbb926ad83d42d610b1f25c6fc2d9/voicerender-0.2.22-py3-none-any.whl", hash = "sha256:572d9de0ca909c466131b09b98bdab814064d01a517501869c6a99da2e9d15c6", size = 319921, upload-time = "2026-12-30T08:11:29.173Z" },
+ ]
+
+ [package.optional-dependencies]

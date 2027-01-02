@@ -1251,16 +1251,16 @@ cpu = [
 
 [[package]]
 name = "kokorog2p"
-version = "0.9.18"
+version = "0.9.22"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "espeakng-runtime" },
     { name = "g2lex" },
     { name = "lexphon" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/02/f6/572d17ea559fa4d49328362bb8ec0ddc47925642ea13e41a0ca2ef849063/kokorog2p-0.9.18.tar.gz", hash = "sha256:c0366ca6c94c77a919d09b5af3d15972a0a0e0b6f6461124d8a710f0a6f4fb24", size = 1195646, upload-time = "2026-12-24T19:28:30.07Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/89/e991acfb58dc208265f9112504bec2aae57062e3e6c1da8c97dc636f9151/kokorog2p-0.9.22.tar.gz", hash = "sha256:096dbc152292f74ba7ef5f6b3920db30ae32fb9f481123903ec6b2f63d33fc5e", size = 1251181, upload-time = "2026-12-30T17:42:17.57Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2d/be/a84e19e0c5ca47ab09d93b0ef27d601b84ab42ad051c0009c70705e4e13b/kokorog2p-0.9.18-py3-none-any.whl", hash = "sha256:5ba3831daabfd5d578ee5d8b0d4e5f54768af065a82a0f529576910471d8a22f", size = 313365, upload-time = "2026-12-24T19:28:28.861Z" },
+    { url = "https://files.pythonhosted.org/packages/11/6b/287acfe99c2aa7582215733cef3f8b9edae3cd662f004052d73002d8c0b4/kokorog2p-0.9.22-py3-none-any.whl", hash = "sha256:1cfc17e455b84cfb5afd1ee20a2c1c64705f88f9e900f5b283a673914a956fbe", size = 318393, upload-time = "2026-12-30T17:42:16.271Z" },
 ]
 
 [package.optional-dependencies]
@@ -2805,7 +2805,7 @@ crypto = [
 
 [[package]]
 name = "pykokoro"
-version = "0.10.16"
+version = "0.10.17"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "audiosig" },
@@ -2822,9 +2822,9 @@ dependencies = [
     { name = "soxr" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2e/ef/ea403fcfbcbe0e4d77ffe278e816b35a3a885e18b8e36379a8117d18c5ff/pykokoro-0.10.16.tar.gz", hash = "sha256:30f85abcc91a65efe36ee96240a7b1c7d75c4189edd195c84b8d22dcc2ebec9b", size = 2227129, upload-time = "2026-12-22T19:33:06.641Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/28/665c2573b95097141281a4af121686cadee27523147dc2e80ac843f10a0d/pykokoro-0.10.17.tar.gz", hash = "sha256:c084854817810c3adac9055300c258c715d562ebb3e5827e0c7921cd2458897c", size = 2257866, upload-time = "2027-01-02T12:27:24.036Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/66/10/a2fc74036191cdae513b6752fff67154a58e8ba4e14d753f1b42df7e1754/pykokoro-0.10.16-py3-none-any.whl", hash = "sha256:925d27c14d1fa81cd0632497230dc9f61f5b7383b952190ecc93420485eff14c", size = 164699, upload-time = "2026-12-22T19:33:05.513Z" },
+    { url = "https://files.pythonhosted.org/packages/13/0d/e49a58e37480861fa59ee7faa87b63b2b3d1850b1a50d01b494483a5fdd0/pykokoro-0.10.17-py3-none-any.whl", hash = "sha256:54a0649be7cf455215af1107bfd6dad4d904f5b820184652174c2f6af61023c7", size = 167536, upload-time = "2027-01-02T12:27:22.872Z" },
 ]
 
 [[package]]

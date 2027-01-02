@@ -1,0 +1,79 @@
+{
+  "candidate_count": 6,
+  "candidates": [
+    {
+      "additions": 1,
+      "deletions": 1,
+      "patch_file": "86c8e374981ffc9187c6a21d3343f67338f3319c.patch",
+      "patch_sha256": "5ae39efaeb074b049726db4d8525d41723c5104bf6a5e64694efce04655a1894",
+      "paths": [".github/workflows/python-publish.yml"],
+      "sha": "86c8e374981ffc9187c6a21d3343f67338f3319c",
+      "short_sha": "86c8e37",
+      "source_ref": "git:86c8e374981ffc9187c6a21d3343f67338f3319c"
+    },
+    {
+      "additions": 6,
+      "deletions": 6,
+      "patch_file": "386c4cb74fa02e2761e222f381530bad7fcb0628.patch",
+      "patch_sha256": "ac76b19d91eda01e03df383f6bd0d81098b52924770e5e325140141aa884ce68",
+      "paths": ["uv.lock"],
+      "sha": "386c4cb74fa02e2761e222f381530bad7fcb0628",
+      "short_sha": "386c4cb",
+      "source_ref": "git:386c4cb74fa02e2761e222f381530bad7fcb0628"
+    },
+    {
+      "additions": 44,
+      "deletions": 9,
+      "patch_file": "25ae4839f4f6efa63f36d0bd0c3490cfb98b237f.patch",
+      "patch_sha256": "4b386700829c7f63aa17ffbd9f9fb939a908fdd5d2c249d8c52632ac52e31477",
+      "paths": ["tests/test_speech.py", "uv.lock"],
+      "sha": "25ae4839f4f6efa63f36d0bd0c3490cfb98b237f",
+      "short_sha": "25ae483",
+      "source_ref": "git:25ae4839f4f6efa63f36d0bd0c3490cfb98b237f"
+    },
+    {
+      "additions": 19,
+      "deletions": 7,
+      "patch_file": "08138fe64df00d93818c786ff14505c554079f5e.patch",
+      "patch_sha256": "5325034c29315663b98536f9826a553afd793d9919b019322c20a6f09181ac95",
+      "paths": ["README.md", "docs/cli.md", "tests/test_speech.py", "uv.lock"],
+      "sha": "08138fe64df00d93818c786ff14505c554079f5e",
+      "short_sha": "08138fe",
+      "source_ref": "git:08138fe64df00d93818c786ff14505c554079f5e"
+    },
+    {
+      "additions": 165,
+      "deletions": 7,
+      "patch_file": "adc0f5d44e9c02836e7d1a1418d79e8f9c640be5.patch",
+      "patch_sha256": "538c33a889410696452b2a01d9051f133d1de94db1433f358fb83874847ab0e3",
+      "paths": [
+        "readio/integrations/utterplan.py",
+        "readio/integrations/voicerender.py",
+        "readio/pipeline.py",
+        "tests/test_native_voicerender_dispatch.py"
+      ],
+      "sha": "adc0f5d44e9c02836e7d1a1418d79e8f9c640be5",
+      "short_sha": "adc0f5d",
+      "source_ref": "git:adc0f5d44e9c02836e7d1a1418d79e8f9c640be5"
+    },
+    {
+      "additions": 3,
+      "deletions": 3,
+      "patch_file": "adec779e53f6aaf7e322646fed0d1d05ca23ef05.patch",
+      "patch_sha256": "ca47ee82653f1799e4457fe67a57770cb95d91372fb7997525d6236d2f58367a",
+      "paths": ["uv.lock"],
+      "sha": "adec779e53f6aaf7e322646fed0d1d05ca23ef05",
+      "short_sha": "adec779",
+      "source_ref": "git:adec779e53f6aaf7e322646fed0d1d05ca23ef05"
+    }
+  ],
+  "git_base_ref": "df283e7b15f65924f3f968564ae2fb3621cd04bf",
+  "git_base_sha": "df283e7b15f65924f3f968564ae2fb3621cd04bf",
+  "git_head_ref": "adec779e53f6aaf7e322646fed0d1d05ca23ef05",
+  "git_head_sha": "adec779e53f6aaf7e322646fed0d1d05ca23ef05",
+  "git_object_format": "sha1",
+  "include_merges": "nontrivial",
+  "object_type": "git_evidence_manifest",
+  "release_version": "v0.6.17",
+  "schema_version": 1
+}

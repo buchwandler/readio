@@ -1,0 +1,236 @@
+ readio/integrations/utterplan.py          |  21 +++++++
+ readio/integrations/voicerender.py        |  11 ++++
+ readio/pipeline.py                        |  40 +++++++++---
+ tests/test_native_voicerender_dispatch.py | 100 ++++++++++++++++++++++++++++++
+ 4 files changed, 165 insertions(+), 7 deletions(-)
+
+diff --git a/readio/integrations/utterplan.py b/readio/integrations/utterplan.py
+index 645f467..1131396 100644
+--- a/readio/integrations/utterplan.py
++++ b/readio/integrations/utterplan.py
+@@ -54,6 +54,27 @@ def render_bundle_plan(
+         on_progress=on_progress,
+     )
+
++def replan_bundle(
++    workspace: WorkspaceRef,
++    *,
++    variant: str,
++    chapters: str,
++    renderplan_root: Path | None = None,
++    voicerender_root: Path | None = None,
++    on_progress: ProgressCallback = None,
++) -> Any:
++    """Refine selected active RenderPlans using VoiceRender's stored preflight feedback."""
++    return utterplan.replan_bundle(
++        workspace.root,
++        variant=variant,
++        chapters=chapters,
++        renderplan_root=renderplan_root,
++        voicerender_root=voicerender_root,
++        on_progress=on_progress,
++    )
++
++
++
+
+ def inspect_bundle_compile(
+     workspace: WorkspaceRef,
+diff --git a/readio/integrations/voicerender.py b/readio/integrations/voicerender.py
+index bc1aea6..12bd5b3 100644
+--- a/readio/integrations/voicerender.py
++++ b/readio/integrations/voicerender.py
+@@ -102,6 +102,17 @@ def _raise_if_render_failed(
+         failed = tuple(outcome for outcome in outcomes if _value(outcome, "status") == "failed")
+         primary = failed[0] if failed else value
+         details = _diagnostic_details(primary)
++        replan_chapters: list[int] = []
++        for outcome in failed:
++            source_number = _value(outcome, "source_number")
++            if (
++                _value(outcome, "error_code") == "preflight.replan"
++                and isinstance(source_number, int)
++                and not isinstance(source_number, bool)
++            ):
++                replan_chapters.append(source_number)
++        if replan_chapters:
++            details["replan_chapters"] = tuple(replan_chapters)
+         for key, field in (("failed_chapters", "failed"), ("partial_chapters", "partial_chapters")):
+             aggregate = _value(value, field)
+             if aggregate is not None:
+diff --git a/readio/pipeline.py b/readio/pipeline.py
+index ff03363..c37d15c 100644
+--- a/readio/pipeline.py
++++ b/readio/pipeline.py
+@@ -17,12 +17,13 @@ from readio.api.types import (
+ from readio.errors import ReadioStageError
+ from readio.integrations.audiocompose import compose_bundle
+ from readio.integrations.audioexport import export_bundle
+-from readio.integrations.utterplan import compile_bundle, render_bundle_plan
++from readio.integrations.utterplan import compile_bundle, render_bundle_plan, replan_bundle
+ from readio.integrations.voicerender import render_bundle
+ from readio.progress import normalize_progress
+ from readio.workspace import WorkspaceRef
+
+ Callback = Callable[[PipelineEvent], None] | None
++MAX_RENDER_PLAN_REPLANS = 8
+
+
+ def plan(
+@@ -72,14 +73,39 @@ def render(
+     *,
+     on_event: Callback = None,
+ ) -> Any:
+-    """Render speech through VoiceRender's bundle service."""
++    """Render speech through VoiceRender, refining capacity feedback through UtterPlan."""
+
+     def operation() -> Any:
+-        return render_bundle(
+-            workspace,
+-            request,
+-            on_event=normalize_progress("render", on_event),
+-        )
++        replans = 0
++        while True:
++            try:
++                return render_bundle(
++                    workspace,
++                    request,
++                    on_event=normalize_progress("render", on_event),
++                )
++            except ReadioStageError as error:
++                chapters = error.details.get("replan_chapters")
++                if not isinstance(chapters, tuple) or not chapters:
++                    raise
++                if replans >= MAX_RENDER_PLAN_REPLANS:
++                    raise RuntimeError(
++                        f"VoiceRender requested more than {MAX_RENDER_PLAN_REPLANS} RenderPlan replans."
++                    ) from error
++                replanned = replan_bundle(
++                    workspace,
++                    variant=request.variant,
++                    chapters=",".join(str(chapter) for chapter in chapters),
++                    renderplan_root=request.renderplan_root,
++                    voicerender_root=request.output_root,
++                    on_progress=normalize_progress("render_plan", on_event),
++                )
++                failed = getattr(replanned, "failed", 0)
++                if failed:
++                    raise RuntimeError(
++                        f"UtterPlan could not refine {failed} selected chapter(s)."
++                    ) from error
++                replans += 1
+
+     return _call_stage("render", workspace, operation)
+
+diff --git a/tests/test_native_voicerender_dispatch.py b/tests/test_native_voicerender_dispatch.py
+index 16a4af2..9b41c36 100644
+--- a/tests/test_native_voicerender_dispatch.py
++++ b/tests/test_native_voicerender_dispatch.py
+@@ -121,6 +121,106 @@ def test_render_raises_for_failed_book_bundle_result(
+     assert str(error.cause) == error_message
+
+
++@pytest.mark.parametrize("with_deferred_emphasis", [False, True])
++def test_render_refines_all_capacity_failures_and_preserves_other_preflight_errors(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_deferred_emphasis: bool
++) -> None:
++    from readio import pipeline
++
++    workspace = _workspace(tmp_path, "book")
++    first = SimpleNamespace(
++        status="failed",
++        error_code="preflight.replan",
++        error_type="PreflightReplanError",
++        error_message=(
++            "RenderPlan preflight requires replanning (25 checks); "
++            "segment 11 measured 63/50 model_tokens; segment 161 measured 53/50"
++            + (
++                " with 2 emphasis controls deferred to composition."
++                if with_deferred_emphasis
++                else "."
++            )
++        ),
++        error_segment_number=11,
++        error_segment_id="segment-11",
++        id="chapter-5",
++        source_number=5,
++    )
++    another_capacity_failure = SimpleNamespace(
++        status="failed",
++        error_code="preflight.replan",
++        error_type="PreflightReplanError",
++        error_message="RenderPlan preflight requires replanning.",
++        error_segment_number=6,
++        error_segment_id="segment-6",
++        id="chapter-8",
++        source_number=8,
++    )
++    unsupported_control = SimpleNamespace(
++        status="failed",
++        error_code="preflight.reject",
++        error_type="PreflightRejectedError",
++        error_message="Engine 'pocket' does not support say_as='characters'.",
++        error_segment_number=73,
++        error_segment_id="segment-73",
++        id="chapter-6",
++        source_number=6,
++    )
++    first_result = voicerender.BundleRenderResult(
++        kind="book",
++        value=SimpleNamespace(
++            outcomes=(unsupported_control, first, another_capacity_failure),
++            failed=3,
++            partial_chapters=0,
++            exit_code=1,
++        ),
++    )
++    remaining_result = voicerender.BundleRenderResult(
++        kind="book",
++        value=SimpleNamespace(
++            outcomes=(unsupported_control,),
++            failed=1,
++            partial_chapters=0,
++            exit_code=1,
++        ),
++    )
++    render_results = [first_result, remaining_result]
++    replan_calls: list[dict[str, object]] = []
++
++    def render_bundle(*_args: object, **_kwargs: object) -> object:
++        return render_results.pop(0)
++
++    def replan_bundle(
++        actual_workspace: WorkspaceRef,
++        *,
++        variant: str,
++        chapters: str,
++        **_kwargs: object,
++    ) -> object:
++        replan_calls.append(
++            {"workspace": actual_workspace.root, "variant": variant, "chapters": chapters}
++        )
++        return SimpleNamespace(failed=0)
++
++    monkeypatch.setattr(voicerender, "render_bundle", render_bundle)
++    monkeypatch.setattr(pipeline, "replan_bundle", replan_bundle, raising=False)
++
++    with pytest.raises(WorkflowStageError) as caught:
++        render(
++            workspace,
++            VoiceRenderRequest(
++                variant="narrator--profile",
++                chapters="5-17",
++                emphasis_policy="defer-to-compose",
++            ),
++        )
++
++    assert caught.value.details["specialist_code"] == "preflight.reject"
++    assert len(render_results) == 0
++    assert replan_calls == [
++        {"workspace": workspace.root, "variant": "narrator--profile", "chapters": "5,8"}
++    ]
++
+ def test_render_raises_for_failed_document_bundle_result(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+ ) -> None:

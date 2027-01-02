@@ -54,6 +54,7 @@ def render_bundle_plan(
         on_progress=on_progress,
     )
 
+
 def replan_bundle(
     workspace: WorkspaceRef,
     *,
@@ -72,8 +73,6 @@ def replan_bundle(
         voicerender_root=voicerender_root,
         on_progress=on_progress,
     )
-
-
 
 
 def inspect_bundle_compile(

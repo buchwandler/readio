@@ -1,0 +1,113 @@
+ README.md            |  3 ++-
+ docs/cli.md          |  3 ++-
+ tests/test_speech.py | 14 ++++++++++++--
+ uv.lock              |  6 +++---
+ 4 files changed, 19 insertions(+), 7 deletions(-)
+
+diff --git a/README.md b/README.md
+index 281e0f4..6fb4a21 100644
+--- a/README.md
++++ b/README.md
+@@ -109,9 +109,10 @@ audioexport bundle export novel.ssmd-bundle --variant "$VARIANT" --output novel.
+
+ ```bash
+ readio speak --voice kokoro:v1.0/af_heart --lang en-US "Hello from Readio."
++readio speak --voice pocket:english_2026-10/kokoro:af_heart --lang en-US "Hello from Pocket Kokoro."
+ ```
+
+-`speak` sends literal text through VoiceRender and plays the returned audio locally by default. Use `--output FILE.wav --no-play` to save without playback. Readio also retains playback and audio I/O helpers for Python callers.
++Full selectors use `ENGINE:TARGET[/VOICE]`; colons inside `VOICE` are part of the voice ID. For example, `pocket:english_2026-10/kokoro:af_heart` selects engine `pocket`, target `english_2026-10`, and voice `kokoro:af_heart`. `speak` sends literal text through VoiceRender and plays the returned audio locally by default. Use `--output FILE.wav --no-play` to save without playback. Readio also retains playback and audio I/O helpers for Python callers.
+
+ ## ONNX Runtime controls
+
+diff --git a/docs/cli.md b/docs/cli.md
+index 254e7a7..6851b08 100644
+--- a/docs/cli.md
++++ b/docs/cli.md
+@@ -152,11 +152,12 @@ Keep the two artifacts separate: review the generated `*.renderprofile.toml`, th
+
+ ```bash
+ readio speak --voice kokoro:v1.0/af_heart --lang en-US "Hello."
++readio speak --voice pocket:english_2026-10/kokoro:af_heart --lang en-US "Hello from Pocket Kokoro."
+ readio speak --profile narrator.renderprofile.toml --role narrator \
+   --output greeting.wav --no-play "Hello."
+ ```
+
+-`speak` synthesizes literal text through VoiceRender and plays by default. `--output` writes WAV and `--no-play` skips local playback. Use `--json` for a machine-readable result.
++Full selectors use `ENGINE:TARGET[/VOICE]`; colons inside `VOICE` are preserved as part of the voice ID. For example, `pocket:english_2026-10/kokoro:af_heart` selects engine `pocket`, target `english_2026-10`, and voice `kokoro:af_heart`. `speak` synthesizes literal text through VoiceRender and plays by default. `--output` writes WAV and `--no-play` skips local playback. Use `--json` for a machine-readable result.
+
+ ## Pronunciation sources
+
+diff --git a/tests/test_speech.py b/tests/test_speech.py
+index 6c74906..a87ddc0 100644
+--- a/tests/test_speech.py
++++ b/tests/test_speech.py
+@@ -808,8 +808,17 @@ def test_direct_speak_resolves_pronunciation_before_profile_creation(
+     assert calls[1][1]["options"] == {"speed": 1.2, "lexicons": ["canonical-lexicon"]}
+
+
++@pytest.mark.parametrize(
++    ("voice_selector", "expected_voice"),
++    [
++        ("pocket:english_2026-10/alba", "alba"),
++        ("pocket:english_2026-10/kokoro:af_heart", "kokoro:af_heart"),
++    ],
++)
+ def test_pocket_voice_selector_creates_render_profile(
+     monkeypatch: pytest.MonkeyPatch,
++    voice_selector: str,
++    expected_voice: str,
+ ) -> None:
+     import readio.integrations.voicerender as render_adapter
+
+@@ -824,7 +833,7 @@ def test_pocket_voice_selector_creates_render_profile(
+     resolved = speech._profile_for_request(
+         SpeakRequest(
+             text="I see interfered decisions.",
+-            voice="pocket:english_2026-10/alba",
++            voice=voice_selector,
+         )
+     )
+
+@@ -835,7 +844,7 @@ def test_pocket_voice_selector_creates_render_profile(
+             "target_id": "english_2026-10",
+             "language": "en-US",
+             "role": "narrator",
+-            "voice": "alba",
++            "voice": expected_voice,
+             "speaker": None,
+             "options": {},
+             "offline": False,
+@@ -843,6 +852,7 @@ def test_pocket_voice_selector_creates_render_profile(
+         }
+     ]
+
++
+ def test_speak_convenience_function_builds_pronunciation_request(
+     monkeypatch: pytest.MonkeyPatch,
+ ) -> None:
+diff --git a/uv.lock b/uv.lock
+index b764d5a..eb7c542 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -4482,7 +4482,7 @@ wheels = [
+
+ [[package]]
+ name = "voicerender"
+-version = "0.2.20"
++version = "0.2.21"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+@@ -4495,9 +4495,9 @@ dependencies = [
+     { name = "tomlkit" },
+     { name = "voicefolio" },
+ ]
+-sdist = { url = "https://files.pythonhosted.org/packages/b9/19/d114ec27bcbd355c7cbbe3d3cd5e80bab7b52fe6b9dd1502b72a5ff31e08/voicerender-0.2.20.tar.gz", hash = "sha256:b3f43494f51248bddc4140bac20ff5f24c6b8cca59a016ff4c865501de7f68e2", size = 2126898, upload-time = "2026-12-29T12:01:29.034Z" }
++sdist = { url = "https://files.pythonhosted.org/packages/12/78/ed54eeea1dc6b30706b372f614e0b7447a38c397c5202d4ecb95ca564428/voicerender-0.2.21.tar.gz", hash = "sha256:40c490c533ca632ca17e1c7c6e2aa156fb5bb11793328608ff09f01ca92963a4", size = 2129790, upload-time = "2026-12-29T20:34:03.575Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/29/2b/1fe3d5a278e2ea68fa68004726989f4b4b6a0f800d423ad7a4e2e6e0836a/voicerender-0.2.20-py3-none-any.whl", hash = "sha256:7fbea0b3ea82ddff7a51fa5286639c6c7f21c9ea7590d59d653a3ef3b2aa9f91", size = 319725, upload-time = "2026-12-29T12:01:27.797Z" },
++    { url = "https://files.pythonhosted.org/packages/43/cf/8e618d728c155281eba41ee0951aea267acb9723dd567bedfcb029ddacc6/voicerender-0.2.21-py3-none-any.whl", hash = "sha256:c52e112a495bb5e2bc17e227288246d7ea015ad7efac54c5d157ff7a1cefeead", size = 319757, upload-time = "2026-12-29T20:34:02.515Z" },
+ ]
+
+ [package.optional-dependencies]

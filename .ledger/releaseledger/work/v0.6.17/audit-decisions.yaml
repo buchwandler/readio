@@ -1,0 +1,51 @@
+rows:
+  - sha: 86c8e374981ffc9187c6a21d3343f67338f3319c
+    inspected: true
+    inspected_paths: [.github/workflows/python-publish.yml]
+    observed_behavior: Release CI checks the AudioExport minimum in package metadata.
+    public_impact: internal
+    decision: internal
+    notes: Release automation only.
+  - sha: 386c4cb74fa02e2761e222f381530bad7fcb0628
+    inspected: true
+    inspected_paths: [uv.lock]
+    observed_behavior: Locked AudioCompose and VoiceRender versions increase to 0.3.15 and 0.2.19.
+    public_impact: internal
+    decision: internal
+    notes: Lockfile maintenance.
+  - sha: 25ae4839f4f6efa63f36d0bd0c3490cfb98b237f
+    inspected: true
+    inspected_paths: [tests/test_speech.py, uv.lock]
+    observed_behavior: A test verifies Pocket voice selector profile creation and dependencies are updated.
+    public_impact: internal
+    decision: internal
+    notes: Test coverage and lockfile maintenance.
+  - sha: 08138fe64df00d93818c786ff14505c554079f5e
+    inspected: true
+    inspected_paths: [README.md, docs/cli.md, tests/test_speech.py, uv.lock]
+    observed_behavior: Documentation and tests explain Pocket voice selectors with colons in voice IDs.
+    public_impact: docs
+    decision: accepted
+    target_entry_key: pocket-selectors
+    notes: ""
+  - sha: adc0f5d44e9c02836e7d1a1418d79e8f9c640be5
+    inspected: true
+    inspected_paths:
+      [
+        readio/integrations/utterplan.py,
+        readio/integrations/voicerender.py,
+        readio/pipeline.py,
+        tests/test_native_voicerender_dispatch.py,
+      ]
+    observed_behavior: Render preflight capacity failures trigger bounded replanning of affected chapters and retry rendering.
+    public_impact: public
+    decision: accepted
+    target_entry_key: render-replanning
+    notes: ""
+  - sha: adec779e53f6aaf7e322646fed0d1d05ca23ef05
+    inspected: true
+    inspected_paths: [uv.lock]
+    observed_behavior: The locked VoiceRender version increases to 0.2.22.
+    public_impact: internal
+    decision: internal
+    notes: Lockfile maintenance.

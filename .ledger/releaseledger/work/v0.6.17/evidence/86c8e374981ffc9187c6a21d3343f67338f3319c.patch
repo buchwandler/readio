@@ -1,0 +1,16 @@
+ .github/workflows/python-publish.yml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/.github/workflows/python-publish.yml b/.github/workflows/python-publish.yml
+index 8ad6229..f24b2cf 100644
+--- a/.github/workflows/python-publish.yml
++++ b/.github/workflows/python-publish.yml
+@@ -51,7 +51,7 @@ jobs:
+               if Requirement(value).name.lower() == "audioexport"
+           ]
+           assert len(requirements) == 1, requirements
+-          assert requirements[0].specifier == SpecifierSet(">=0.1.9,<0.2"), requirements[0]
++          assert requirements[0].specifier == SpecifierSet(">=0.1.10,<0.2"), requirements[0]
+           PY
+       - name: Validate release version
+         env:

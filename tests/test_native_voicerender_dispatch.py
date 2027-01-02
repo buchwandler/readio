@@ -221,6 +221,7 @@ def test_render_refines_all_capacity_failures_and_preserves_other_preflight_erro
         {"workspace": workspace.root, "variant": "narrator--profile", "chapters": "5,8"}
     ]
 
+
 def test_render_raises_for_failed_document_bundle_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1,0 +1,27 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: v0.6.17
+git_base_ref: df283e7b15f65924f3f968564ae2fb3621cd04bf
+git_base_sha: df283e7b15f65924f3f968564ae2fb3621cd04bf
+git_head_ref: adec779e53f6aaf7e322646fed0d1d05ca23ef05
+git_head_sha: adec779e53f6aaf7e322646fed0d1d05ca23ef05
+git_object_format: sha1
+include_merges: nontrivial
+entries:
+  - kind: docs
+    summary: Documented Pocket voice selectors containing colons in voice IDs
+    status: accepted
+    source_refs: [git:08138fe64df00d93818c786ff14505c554079f5e]
+    paths: [README.md, docs/cli.md, tests/test_speech.py]
+  - kind: fixed
+    summary: Fixed render failures by automatically replanning affected chapters when render preflight reports capacity limits
+    status: accepted
+    source_refs: [git:adc0f5d44e9c02836e7d1a1418d79e8f9c640be5]
+    paths:
+      [
+        readio/pipeline.py,
+        readio/integrations/voicerender.py,
+        readio/integrations/utterplan.py,
+      ]

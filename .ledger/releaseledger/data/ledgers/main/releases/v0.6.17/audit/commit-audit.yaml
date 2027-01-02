@@ -1,0 +1,147 @@
+schema_version: 1
+object_type: commit_audit_sheet
+versioning:
+  schema_version: 1
+  revision: 3
+release_version: v0.6.17
+git_base_ref: v0.6.16
+git_base_sha: df283e7b15f65924f3f968564ae2fb3621cd04bf
+git_head_ref: HEAD
+git_head_sha: adec779e53f6aaf7e322646fed0d1d05ca23ef05
+git_range: df283e7b15f65924f3f968564ae2fb3621cd04bf..adec779e53f6aaf7e322646fed0d1d05ca23ef05
+commit_count: 6
+rows:
+  - sha: 86c8e374981ffc9187c6a21d3343f67338f3319c
+    source_ref: git:86c8e374981ffc9187c6a21d3343f67338f3319c
+    short_sha: 86c8e37
+    changed_paths:
+      - .github/workflows/python-publish.yml
+    stats:
+      files_changed: 1
+      insertions: 1
+      deletions: 1
+    inspected: true
+    inspected_paths:
+      - .github/workflows/python-publish.yml
+    observed_behavior: Release CI checks the AudioExport minimum in package metadata.
+    public_impact: internal
+    decision: internal
+    stale: false
+    evidence_subject: "chore: ci"
+    notes: Release automation only.
+  - sha: 386c4cb74fa02e2761e222f381530bad7fcb0628
+    source_ref: git:386c4cb74fa02e2761e222f381530bad7fcb0628
+    short_sha: 386c4cb
+    changed_paths:
+      - uv.lock
+    stats:
+      files_changed: 1
+      insertions: 6
+      deletions: 6
+    inspected: true
+    inspected_paths:
+      - uv.lock
+    observed_behavior:
+      Locked AudioCompose and VoiceRender versions increase to 0.3.15
+      and 0.2.19.
+    public_impact: internal
+    decision: internal
+    stale: false
+    evidence_subject: "chore: update uv.lock"
+    notes: Lockfile maintenance.
+  - sha: 25ae4839f4f6efa63f36d0bd0c3490cfb98b237f
+    source_ref: git:25ae4839f4f6efa63f36d0bd0c3490cfb98b237f
+    short_sha: 25ae483
+    changed_paths:
+      - tests/test_speech.py
+      - uv.lock
+    stats:
+      files_changed: 2
+      insertions: 44
+      deletions: 9
+    inspected: true
+    inspected_paths:
+      - tests/test_speech.py
+      - uv.lock
+    observed_behavior:
+      A test verifies Pocket voice selector profile creation and dependencies
+      are updated.
+    public_impact: internal
+    decision: internal
+    stale: false
+    evidence_subject: "chore: update uv.lock"
+    notes: Test coverage and lockfile maintenance.
+  - sha: 08138fe64df00d93818c786ff14505c554079f5e
+    source_ref: git:08138fe64df00d93818c786ff14505c554079f5e
+    short_sha: 08138fe
+    changed_paths:
+      - README.md
+      - docs/cli.md
+      - tests/test_speech.py
+      - uv.lock
+    stats:
+      files_changed: 4
+      insertions: 19
+      deletions: 7
+    inspected: true
+    inspected_paths:
+      - README.md
+      - docs/cli.md
+      - tests/test_speech.py
+      - uv.lock
+    observed_behavior:
+      Documentation and tests explain Pocket voice selectors with colons
+      in voice IDs.
+    public_impact: docs
+    decision: accepted
+    stale: false
+    evidence_subject: "feat: fix pocket voice"
+    target_entry_key: pocket-selectors
+    target_entry_id: entry-0001
+    notes: ""
+  - sha: adc0f5d44e9c02836e7d1a1418d79e8f9c640be5
+    source_ref: git:adc0f5d44e9c02836e7d1a1418d79e8f9c640be5
+    short_sha: adc0f5d
+    changed_paths:
+      - readio/integrations/utterplan.py
+      - readio/integrations/voicerender.py
+      - readio/pipeline.py
+      - tests/test_native_voicerender_dispatch.py
+    stats:
+      files_changed: 4
+      insertions: 165
+      deletions: 7
+    inspected: true
+    inspected_paths:
+      - readio/integrations/utterplan.py
+      - readio/integrations/voicerender.py
+      - readio/pipeline.py
+      - tests/test_native_voicerender_dispatch.py
+    observed_behavior:
+      Render preflight capacity failures trigger bounded replanning
+      of affected chapters and retry rendering.
+    public_impact: public
+    decision: accepted
+    stale: false
+    evidence_subject: "feat: fix replan"
+    target_entry_key: render-replanning
+    target_entry_id: entry-0002
+    notes: ""
+  - sha: adec779e53f6aaf7e322646fed0d1d05ca23ef05
+    source_ref: git:adec779e53f6aaf7e322646fed0d1d05ca23ef05
+    short_sha: adec779
+    changed_paths:
+      - uv.lock
+    stats:
+      files_changed: 1
+      insertions: 3
+      deletions: 3
+    inspected: true
+    inspected_paths:
+      - uv.lock
+    observed_behavior: The locked VoiceRender version increases to 0.2.22.
+    public_impact: internal
+    decision: internal
+    stale: false
+    evidence_subject: "chore: update uv.lock"
+    notes: Lockfile maintenance.
